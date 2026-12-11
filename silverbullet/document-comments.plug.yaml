@@ -1,0 +1,8 @@
+name: documentComments
+functions:
+  list:
+    path: "./comments.ts:listComments"
+  find:
+    path: "./comments.ts:findComment"
+  create:
+    path: "./comments.ts:createComment"

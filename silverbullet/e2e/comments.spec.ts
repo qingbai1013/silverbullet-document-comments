@@ -1,0 +1,89 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseComments } from "../../src/format/parse";
+
+const fixtureRoot = process.env.SB_TEST_ROOT || "dist/silverbullet-e2e";
+const selection = "Select";
+const entry = "网页测试备注 📝";
+
+async function openNote(page: Page, name: string) {
+	await page.goto("/" + name);
+	await expect(page.locator(".cm-content")).toContainText("add a new comment");
+	await expect(page.locator('[title^="本页备注"]')).toBeVisible();
+}
+
+async function selectText(page: Page) {
+	await page.evaluate((phrase) => {
+		const editor = (window as any).client.editorView;
+		const from = editor.state.doc.toString().indexOf(phrase);
+		editor.focus();
+		editor.dispatch({ selection: { anchor: from, head: from + phrase.length }, scrollIntoView: true });
+	}, selection);
+}
+
+async function verifySave(page: Page, name: string) {
+	const prompt = page.locator(".sb-prompt-input");
+	await expect(prompt).toBeVisible();
+	await prompt.fill(entry);
+	await page.locator(".sb-prompt").getByRole("button", { name: "Ok" }).click();
+	await expect
+		.poll(async () => {
+			const text = await readFile(join(fixtureRoot, "test-space", name + ".md"), "utf8");
+			const comments = parseComments(text);
+			return comments.map((comment) => ({
+				quote: comment.quote,
+				text: comment.thread[0]?.text,
+				hasTime: Number.isFinite(Date.parse(comment.createdAt ?? "")),
+			}));
+		})
+		.toEqual([
+			{ quote: "旧批注原文", text: "来自 Obsidian", hasTime: true },
+			{ quote: selection, text: entry, hasTime: true },
+		]);
+	await page.reload();
+	await expect(page.locator(".cm-content")).toContainText("add a new comment");
+	const card = page.locator(".dc-comment-card").filter({ hasText: entry });
+	if (!(await card.isVisible())) await page.locator('[title^="本页备注"]').click();
+	await expect(card).toBeVisible();
+}
+
+test("desktop opens existing threads and saves via the selection toolbar", async ({ page }) => {
+	await openNote(page, "Desktop");
+
+	await expect(page.getByRole("button", { name: "Resolve", exact: true })).toHaveCount(0);
+	await page.locator('[title^="本页备注"]').click();
+	const card = page.locator(".dc-comment-card").filter({ hasText: "来自 Obsidian" });
+	await expect(card).toBeVisible();
+	await card.getByRole("button", { name: /Jump to text/ }).click();
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const { state } = (window as any).client.editorView;
+				return state.sliceDoc(state.selection.main.from, state.selection.main.to);
+			}),
+		)
+		.toBe("旧批注原文");
+	await selectText(page);
+	await page
+		.getByRole("toolbar", { name: "Formatting" })
+		.getByRole("button", { name: /Add comment/ })
+		.click();
+	await verifySave(page, "Desktop");
+});
+
+test.describe("mobile", () => {
+	test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+	test("opens comments and saves with the phone editing toolbar", async ({ page }) => {
+		await openNote(page, "Mobile");
+		await selectText(page);
+		// Headless Chromium uses a physical keyboard even in mobile emulation.
+		await page.keyboard.press("Shift");
+		await page
+			.getByRole("toolbar", { name: "Editing shortcuts" })
+			.getByRole("button", { name: /Add comment/ })
+			.tap();
+		await verifySave(page, "Mobile");
+	});
+});

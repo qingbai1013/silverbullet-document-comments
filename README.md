@@ -1,3 +1,23 @@
+# Document Comments for SilverBullet
+
+This fork adapts [Kyle McDonald's Document Comments](https://github.com/kylemcd/obsidian-document-comments) for SilverBullet 3.0.1. Both editors use the same inline Markdown anchors and comment blocks, so a synced note carries its comments, author and timestamps with it.
+
+- Select a passage and use **添加备注 / Add comment** in the desktop selection toolbar or mobile keyboard bar.
+- Open **本页备注 / Page comments** from the top bar. The right panel shows the existing threads and can jump to the text. Narrow screens show SilverBullet's drawer.
+- **Jump to text** selects the anchored passage in the editor. Persistent inline highlights and position-aligned margin cards are outside this preview.
+- Existing comments are read with the upstream parser and new ones are written with the upstream edit generator.
+
+## Build and install
+
+Use Node.js 24 and run `npm ci`, then `npm run build:silverbullet`. This uses the checksum-pinned SilverBullet 3.0.1 plug compiler. Copy the generated `dist/silverbullet/Library/Document Comments/` folder into your SilverBullet space's `Library/` and reload the app. Configure your name with `config.set("documentComments.author", "Your name")` in a Space Lua block under `Library/`.
+
+The browser test workflow starts SilverBullet 3.0.1 with disposable notes. It checks desktop and mobile-width editing, Markdown on disk and reading the saved comment after reload. `npm test` runs the upstream format tests and SilverBullet compatibility cases.
+
+MIT licensed. The original Obsidian plugin and its documentation follow below. See [LICENSE](LICENSE).
+
+---
+
+
 # Document Comments
 
 Document Comments adds inline comments to Obsidian notes. It shows each comment as a card beside the text on desktop.

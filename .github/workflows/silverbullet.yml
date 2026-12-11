@@ -1,0 +1,54 @@
+name: SilverBullet plugin
+
+on:
+  push:
+    branches:
+      - main
+      - 'codex/silverbullet-*'
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: silverbullet-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:silverbullet
+      - run: npx playwright install --with-deps chromium
+      - name: Start an isolated SilverBullet 3.0.1
+        run: |
+          node silverbullet/e2e/prepare.mjs
+          docker run --rm --detach --name sb-comments \
+            --publish 127.0.0.1:31272:3000 \
+            --env SB_UPDATE_CHECK=0 --env SB_DISABLE_SHELL=1 \
+            --volume "$PWD/dist/silverbullet-e2e:/data" \
+            ghcr.io/silverbulletmd/silverbullet:3.0.1-slim@sha256:e047adef63fadd9110e3433ac439cfe5477eea6f972bd1ab2cc908684c5ddfa9
+          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:31272/Desktop --output /dev/null
+      - run: npm run test:silverbullet:web
+      - name: Server logs
+        if: failure()
+        run: docker logs sb-comments
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: silverbullet-test-trace
+          path: dist/silverbullet-playwright
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: silverbullet-document-comments
+          path: dist/silverbullet/Library
