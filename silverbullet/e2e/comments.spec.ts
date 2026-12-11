@@ -13,6 +13,16 @@ async function openNote(page: Page, name: string) {
 	await expect(page.locator('[title^="本页备注"]')).toBeVisible();
 }
 
+async function existingHighlight(page: Page) {
+	await expect
+		.poll(() =>
+			page.evaluate(() =>
+				Array.from(CSS.highlights.get("sb-document-comments") ?? [], (range) => range.toString()),
+			),
+		)
+		.toContain("旧批注原文");
+}
+
 async function selectText(page: Page) {
 	await page.evaluate((phrase) => {
 		const editor = (window as any).client.editorView;
@@ -48,11 +58,14 @@ async function verifySave(page: Page, name: string) {
 	await expect(card).toBeVisible();
 }
 
-test("desktop opens existing threads and saves via the selection toolbar", async ({ page }) => {
+test("desktop highlights existing text, opens its margin card and saves a new comment", async ({ page }) => {
 	await openNote(page, "Desktop");
 
 	await expect(page.getByRole("button", { name: "Resolve", exact: true })).toHaveCount(0);
-	await page.locator('[title^="本页备注"]').click();
+	await existingHighlight(page);
+	const marginCard = page.locator(".dc-margin-card").filter({ hasText: "来自 Obsidian" });
+	await expect(marginCard).toBeVisible();
+	await marginCard.click();
 	const card = page.locator(".dc-comment-card").filter({ hasText: "来自 Obsidian" });
 	await expect(card).toBeVisible();
 	await card.getByRole("button", { name: /Jump to text/ }).click();
@@ -74,6 +87,19 @@ test("desktop opens existing threads and saves via the selection toolbar", async
 
 test.describe("mobile", () => {
 	test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+	test("tapping highlighted text opens the matching comment on a phone", async ({ page }) => {
+		await openNote(page, "Mobile");
+		await existingHighlight(page);
+		await expect(page.locator(".dc-margin-card")).toHaveCount(0);
+		const position = await page.evaluate(() => {
+			const [range] = Array.from(CSS.highlights.get("sb-document-comments") ?? []);
+			const [rect] = Array.from(range!.getClientRects());
+			return { x: rect!.left + rect!.width / 2, y: rect!.top + rect!.height / 2 };
+		});
+		await page.touchscreen.tap(position.x, position.y);
+		await expect(page.locator(".dc-comment-card").first()).toContainText("来自 Obsidian");
+	});
 
 	test("opens comments and saves with the phone editing toolbar", async ({ page }) => {
 		await openNote(page, "Mobile");

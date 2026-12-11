@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const version = "3.0.1";
@@ -37,3 +38,14 @@ if (result.error) throw result.error;
 if (result.status !== 0) process.exit(result.status ?? 1);
 
 await copyFile(join(root, "silverbullet", "Document Comments.md"), join(output, "Document Comments.md"));
+
+await build({
+	entryPoints: [join(root, "silverbullet", "editor-annotations.ts")],
+	outfile: join(output, "editor-annotations.js"),
+	bundle: true,
+	format: "esm",
+	platform: "browser",
+	target: "es2022",
+	minify: true,
+	legalComments: "eof",
+});

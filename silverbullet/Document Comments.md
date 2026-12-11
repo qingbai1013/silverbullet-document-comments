@@ -3,13 +3,14 @@ name: Library/Document Comments/Document Comments
 tags: meta/library
 files:
   - documentComments.plug.js
+  - editor-annotations.js
 ---
 
 # Document Comments for SilverBullet
 
 Select text, then choose **添加备注 / Add comment** in the selection toolbar or
 mobile keyboard bar. Open **本页备注 / Page comments** from the top bar to read
-threads and jump to their passages.
+threads and jump to their passages. Click a margin card on wide screens or tap a highlighted passage on a phone to open its thread.
 
 Set your author name in your Space Lua configuration:
 
@@ -71,6 +72,12 @@ for _, surface in ipairs({ "selection", "mobile" }) do
 end
 
 local viewName = "document-comments.page"
+local focusedComment
+
+local function openComment(id)
+  focusedComment = { page = editor.getCurrentPage(), id = id }
+  view.open(viewName, { focus = false })
+end
 
 local function jumpToComment(id)
   local page = editor.getCurrentPage()
@@ -90,6 +97,7 @@ local function renderComments()
     return dom.p { dom.text("本页还没有备注 / No comments on this page.") }
   end
   local cards = {}
+  local page = editor.getCurrentPage()
   for _, item in ipairs(items) do
     local entries = {}
     for _, entry in ipairs(item.thread) do
@@ -102,7 +110,7 @@ local function renderComments()
         dom.div { class = "dc-comment-text", dom.text(entry.text) },
       })
     end
-    table.insert(cards, dom.article {
+    local card = dom.article {
       class = "dc-comment-card",
       dom.blockquote { dom.text(item.quote) },
       entries,
@@ -112,7 +120,12 @@ local function renderComments()
         onclick = function() jumpToComment(item.id) end,
         dom.text("定位原文 / Jump to text"),
       } or false,
-    })
+    }
+    if focusedComment and focusedComment.page == page and focusedComment.id == item.id then
+      table.insert(cards, 1, card)
+    else
+      table.insert(cards, card)
+    end
   end
   return dom.div { class = "dc-comment-list", cards }
 end
@@ -152,6 +165,13 @@ syntax.define {
     })
   end,
 }
+
+-- Keep the reader and toolbar available even if the browser visual module cannot load.
+local ok, reason = pcall(function()
+  local visuals = js.importFromSpace("Library/Document Comments/editor-annotations.js")
+  visuals.install(openComment)
+end)
+if not ok then js.log("Document Comments visuals:", reason) end
 ```
 
 ```space-style
@@ -192,5 +212,61 @@ syntax.define {
 
 .dc-comment-card button {
   margin-top: 0.55rem;
+}
+::highlight(sb-document-comments) {
+  background-color: rgb(225 163 26 / 36%);
+  text-decoration: underline;
+  text-decoration-color: #b98000;
+}
+
+::highlight(sb-document-comments-resolved) {
+  background-color: rgb(142 140 132 / 22%);
+}
+
+.dc-margin-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.dc-margin-card {
+  position: absolute;
+  box-sizing: border-box;
+  height: 68px;
+  padding: 8px 10px;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  align-content: start;
+  text-align: start;
+  overflow: hidden;
+  pointer-events: auto;
+  cursor: pointer;
+  color: var(--editor-text-color);
+  background: var(--ui-surface-section-background-color);
+  border: 1px solid var(--ui-surface-border-color);
+  border-radius: 7px;
+}
+
+.dc-margin-card:hover,
+.dc-margin-card:focus-visible {
+  border-color: #b98000;
+}
+
+.dc-margin-card .dc-comment-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dc-margin-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 0.9em;
+  line-height: 1.3;
 }
 ```
