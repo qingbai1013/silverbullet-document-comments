@@ -67,7 +67,7 @@ test("desktop opens existing threads and saves via the selection toolbar", async
 	await selectText(page);
 	await page
 		.getByRole("toolbar", { name: "Formatting" })
-		.getByRole("button", { name: /Add comment/ })
+		.getByRole("button", { name: "添加备注 / Add comment", exact: true })
 		.click();
 	await verifySave(page, "Desktop");
 });
@@ -82,7 +82,7 @@ test.describe("mobile", () => {
 		await page.keyboard.press("Shift");
 		await page
 			.getByRole("toolbar", { name: "Editing shortcuts" })
-			.getByRole("button", { name: /Add comment/ })
+			.getByRole("button", { name: "添加备注 / Add comment", exact: true })
 			.tap();
 		await verifySave(page, "Mobile");
 	});
