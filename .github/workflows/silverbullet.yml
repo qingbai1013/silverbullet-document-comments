@@ -27,7 +27,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build:silverbullet
-      - run: npx playwright install --with-deps chromium
+      - name: Locate Chromium
+        run: |
+          if command -v google-chrome; then
+            google-chrome --version
+            echo "SB_TEST_BROWSER_CHANNEL=chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install chromium --only-shell
+          fi
       - name: Start an isolated SilverBullet 3.0.1
         run: |
           node silverbullet/e2e/prepare.mjs
@@ -37,10 +44,10 @@ jobs:
             --volume "$PWD/dist/silverbullet-e2e:/data" \
             ghcr.io/silverbulletmd/silverbullet:3.0.1-slim@sha256:e047adef63fadd9110e3433ac439cfe5477eea6f972bd1ab2cc908684c5ddfa9
           curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:31272/Desktop --output /dev/null
-      - run: npm run test:silverbullet:web
+      - run: npm run test:silverbullet:web -- --reporter=line,github
       - name: Server logs
         if: failure()
-        run: docker logs sb-comments
+        run: docker inspect sb-comments >/dev/null 2>&1 && docker logs sb-comments || true
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
