@@ -85,6 +85,34 @@ test("desktop highlights existing text, opens its margin card and saves a new co
 	await verifySave(page, "Desktop");
 });
 
+test("margin cards follow scrolling and clear when navigating to a different note", async ({ page }) => {
+	await openNote(page, "Scrolling");
+	const topCard = page.locator('.dc-margin-card[data-comment-id="abc123"]');
+	const lowerCard = page.locator('.dc-margin-card[data-comment-id="bottom01"]');
+	await expect(topCard).toBeVisible();
+	await expect(lowerCard).toHaveCount(0);
+
+	await page.locator(".cm-scroller").evaluate((element) => element.scrollTo(0, element.scrollHeight));
+	await expect(lowerCard).toBeVisible();
+	await expect(topCard).toHaveCount(0);
+	const alignment = await lowerCard.evaluate((card) => {
+		const range = Array.from(CSS.highlights.get("sb-document-comments") ?? []).find(
+			(candidate): candidate is Range => candidate instanceof Range && candidate.toString() === "另一段原文",
+		);
+		const text = range?.getClientRects()[0];
+		if (!text) throw new Error("The scrolled passage has no painted range");
+		const box = card.getBoundingClientRect();
+		return { vertical: Math.abs(box.top - text.top), isBeside: box.left > text.right };
+	});
+	expect(alignment.vertical).toBeLessThanOrEqual(4);
+	expect(alignment.isBeside).toBe(true);
+
+	await page.evaluate(() => (window as any).client.navigate({ path: "index.md" }));
+	await expect(page.locator(".cm-content")).toContainText("Test space");
+	await expect(page.locator(".dc-margin-card")).toHaveCount(0);
+	await expect.poll(() => page.evaluate(() => CSS.highlights.get("sb-document-comments")?.size ?? 0)).toBe(0);
+});
+
 test.describe("mobile", () => {
 	test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

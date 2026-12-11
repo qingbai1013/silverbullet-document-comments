@@ -39,3 +39,15 @@ const note = [
 ].join("\n");
 await Promise.all(["Desktop.md", "Mobile.md"].map((name) => writeFile(join(space, name), note)));
 await writeFile(join(space, "index.md"), "# Test space\n");
+
+const scrolledNote = [
+	note,
+	...Array.from({ length: 120 }, (_, index) => "Scrolling paragraph " + (index + 1) + ".\n"),
+	"下方 <!--c:bottom01-->另一段原文<!--/c:bottom01--> 的内容。",
+	'<!--co:bottom01 by:me at:2026-12-11T17:17:37.832Z status:open quote:"另一段原文"',
+	"me (2026-12-11T17:17:37.832Z): 页尾的备注",
+	"-->",
+	"",
+	...Array.from({ length: 10 }, (_, index) => "Closing paragraph " + (index + 1) + ".\n"),
+].join("\n");
+await writeFile(join(space, "Scrolling.md"), scrolledNote);

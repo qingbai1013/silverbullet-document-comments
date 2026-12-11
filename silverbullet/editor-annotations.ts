@@ -163,9 +163,16 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 				rects.some((rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom),
 			);
 			if (!hit) return;
+			const sourceAtTap = view.state.doc;
 			// Wait for CodeMirror to apply the tap. A text selection must remain editable.
 			requestAnimationFrame(() => {
-				if (signal.aborted || activeEditor() !== view || !view.state.selection.main.empty) return;
+				if (
+					signal.aborted ||
+					activeEditor() !== view ||
+					view.state.doc !== sourceAtTap ||
+					!view.state.selection.main.empty
+				)
+					return;
 				view.contentDOM.blur();
 				open(hit.comment.id);
 			});
