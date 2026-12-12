@@ -6,3 +6,5 @@ functions:
     path: "./comments.ts:findComment"
   create:
     path: "./comments.ts:createComment"
+  editEntry:
+    path: "./comments.ts:editCommentEntry"

@@ -1,4 +1,4 @@
-import { computeAddComment } from "../src/editor/edits";
+import { computeAddComment, computeEditEntry } from "../src/editor/edits";
 import { resolveCodeAnchor } from "../src/format/code-anchor";
 import { generateId } from "../src/format/ids";
 import { anchorRange, existingIds, parseComments } from "../src/format/parse";
@@ -22,6 +22,14 @@ export function listComments(source: string) {
 
 export function findComment(source: string, id: string) {
 	return listComments(source).find((comment) => comment.id === id)?.range ?? null;
+}
+
+export function editCommentEntry(source: string, id: string, index: number, value: string) {
+	const text = value.trim();
+	if (!text) return { error: "备注不能为空 / A comment cannot be empty." };
+	if (!Number.isSafeInteger(index) || index < 0) return { error: "备注不存在 / Comment entry not found." };
+	const result = computeEditEntry(source, id, index, text);
+	return result.isErr() ? { error: result.error } : { changes: result.value };
 }
 
 export function createComment(

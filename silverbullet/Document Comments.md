@@ -14,6 +14,7 @@ Select text, then choose **添加备注 / Add comment** in the selection toolbar
 mobile keyboard bar. Open **本页备注 / Page comments** from the top bar to read
 threads and jump to their passages. Click or tap a highlight to read its thread
 beside the passage. You can also open it from a margin card on wide screens.
+Choose **编辑 / Edit** on an entry to update its text, including multiple lines.
 
 Set your author name in your Space Lua configuration:
 
@@ -75,6 +76,96 @@ for _, surface in ipairs({ "selection", "mobile" }) do
 end
 
 local viewName = "document-comments.page"
+local editViewName = "document-comments.edit"
+local editDraft
+
+local function canEdit()
+  return editor.getCurrentEditor() == "page" and not js.window.client.isReadOnlyMode()
+end
+
+local function openEdit(id, index, text, author, timestamp)
+  if not canEdit() then return end
+  local page = editor.getCurrentPage()
+  local source = editor.getText()
+  local comments = system.invokeFunction("documentComments.list", source)
+  for _, comment in ipairs(comments) do
+    if comment.id == id then
+      local entry = comment.thread[index + 1]
+      if entry and entry.text == text and entry.author == author and
+          (entry.timestamp or "") == timestamp and unchanged(page, source) then
+        editDraft = { page = page, source = source, id = id, index = index, text = text }
+        view.open(editViewName)
+        return
+      end
+      break
+    end
+  end
+  editor.flashNotification("备注已变动，请重新打开后再编辑。 / The comment has changed. Open it again to edit.", "error")
+end
+
+local function renderEdit()
+  local draft = editDraft
+  if not draft then return dom.span {} end
+  local saving = false
+  local input = dom.textarea { rows = "5", class = "dc-edit-input" }
+  input.value = draft.text
+  input.setAttribute("aria-label", "备注内容 / Comment text")
+  local feedback = dom.div { class = "dc-edit-error", role = "alert" }
+  local cancel, save
+  local function close()
+    if editDraft ~= draft or not input.isConnected then return end
+    editDraft = nil
+    editor.hidePanel("modal")
+  end
+  local function submit(event)
+    event.preventDefault()
+    if saving or editDraft ~= draft then return end
+    if not canEdit() or not unchanged(draft.page, draft.source) then
+      feedback.textContent = "笔记已变动，请保留输入并重新打开备注。 / The note changed. Keep your draft and reopen the comment."
+      return
+    end
+    saving, save.disabled, cancel.disabled = true, true, true
+    feedback.textContent = ""
+    local value = input.value
+    local ok, failure = pcall(function()
+      if value ~= draft.text then
+        local result = system.invokeFunction("documentComments.editEntry", draft.source, draft.id, draft.index, value)
+        if result.error then return result.error end
+        if not input.isConnected or editDraft ~= draft then return end
+        if not canEdit() or not unchanged(draft.page, draft.source) then
+          return "笔记已变动，请保留输入并重新打开备注。 / The note changed. Keep your draft and reopen the comment."
+        end
+        editor.dispatch { changes = result.changes }
+        draft.source, draft.text = editor.getText(), value
+      end
+      editor.save()
+    end)
+    saving, save.disabled, cancel.disabled = false, false, false
+    if not input.isConnected or editDraft ~= draft then return end
+    if not ok or failure then
+      feedback.textContent = ok and failure or "保存失败，可重试。 / Save failed. Try again."
+      input.focus()
+      return
+    end
+    close()
+    editor.flashNotification("备注已保存 / Comment saved.")
+  end
+  cancel = dom.button { type = "button", onclick = close, dom.text("取消 / Cancel") }
+  save = dom.button { type = "submit", dom.text("保存 / Save") }
+  return dom.form {
+    class = "dc-edit-form", onsubmit = submit, input, feedback,
+    dom.div { class = "dc-edit-actions", cancel, save },
+  }
+end
+
+view.define {
+  name = editViewName,
+  title = "编辑备注 / Edit comment",
+  dock = "modal",
+  supportedDocks = { "modal" },
+  refreshOnOpen = true,
+  widget = widget.new { content = renderEdit },
+}
 
 local function jumpToComment(id)
   local page = editor.getCurrentPage()
@@ -94,14 +185,23 @@ local function renderComments()
     return dom.p { dom.text("本页还没有备注 / No comments on this page.") }
   end
   local cards = {}
+  local writable = canEdit()
   for _, item in ipairs(items) do
     local entries = {}
-    for _, entry in ipairs(item.thread) do
+    for index, entry in ipairs(item.thread) do
       table.insert(entries, dom.div {
         class = "dc-thread-entry",
         dom.div {
-          class = "dc-comment-meta",
-          dom.text(tostring(entry.author or item.author) .. " · " .. tostring(entry.timestamp or item.createdAt)),
+          class = "dc-thread-header",
+          dom.div {
+            class = "dc-comment-meta",
+            dom.text(tostring(entry.author or item.author) .. " · " .. tostring(entry.timestamp or item.createdAt)),
+          },
+          writable and dom.button {
+            class = "dc-edit-entry", type = "button",
+            onclick = function() openEdit(item.id, index - 1, entry.text, entry.author, entry.timestamp or "") end,
+            dom.text("编辑 / Edit"),
+          } or false,
         },
         dom.div { class = "dc-comment-text", dom.text(entry.text) },
       })
@@ -160,7 +260,7 @@ syntax.define {
 -- Keep the reader and toolbar available even if the browser visual module cannot load.
 local ok, reason = pcall(function()
   local visuals = js.importFromSpace("Library/Document Comments/editor-annotations.js")
-  visuals.install()
+  visuals.install(openEdit)
 end)
 if not ok then js.log("Document Comments visuals:", reason) end
 ```
@@ -209,6 +309,57 @@ if not ok then js.log("Document Comments visuals:", reason) end
 .dc-comment-card button {
   margin-top: 0.55rem;
 }
+.dc-thread-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+}
+
+.dc-thread-header .dc-edit-entry {
+  margin: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font-size: 0.8em;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.dc-edit-form {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.7rem;
+}
+
+.dc-edit-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 6rem;
+  padding: 0.55rem;
+  resize: vertical;
+  font: inherit;
+  color: var(--root-color);
+  background: var(--root-background-color);
+  border: 1px solid var(--ui-surface-border-color);
+  border-radius: 4px;
+}
+
+.dc-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.dc-edit-error {
+  color: var(--tone-danger);
+}
+
+.dc-edit-error:empty {
+  display: none;
+}
+
 ::highlight(sb-document-comments) {
   background-color: rgb(225 163 26 / 36%);
   text-decoration: underline;

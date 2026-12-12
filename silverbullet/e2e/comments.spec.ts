@@ -192,6 +192,58 @@ test("margin cards follow scrolling and clear when navigating to a different not
 	await expect.poll(() => page.evaluate(() => CSS.highlights.get("sb-document-comments")?.size ?? 0)).toBe(0);
 });
 
+test("edits and cancels from both comment views without changing the anchor or metadata", async ({ page }) => {
+	await openNote(page, "Editing");
+	await existingHighlight(page);
+	const path = join(fixtureRoot, "test-space", "Editing.md");
+	const [original] = parseComments(await readFile(path, "utf8"));
+	const point = await highlightPoint(page, "旧批注原文");
+	await page.mouse.click(point.x, point.y);
+	await popover(page).getByRole("button", { name: "编辑 / Edit", exact: true }).click();
+	const form = page.locator(".dc-edit-form");
+	const input = form.getByRole("textbox", { name: /Comment text/ });
+	const save = form.getByRole("button", { name: "保存 / Save", exact: true });
+	await expect(input).toHaveValue("来自 Obsidian");
+	await input.fill("   ");
+	await save.click();
+	await expect(form.getByRole("alert")).toContainText("备注不能为空");
+	const edited = "更新后的备注\n第二行 📝";
+	await input.fill(edited);
+	await save.click();
+	await expect(form).toBeHidden();
+	await expect.poll(async () => parseComments(await readFile(path, "utf8"))[0]?.thread).toEqual([
+		{ ...original!.thread[0], text: edited },
+	]);
+	await expect(page.locator(".dc-margin-card")).toContainText("第二行");
+	await page.locator('[title^="本页备注"]').click();
+	const card = page.locator(".dc-comment-card");
+	const sidebarEdit = card.getByRole("button", { name: "编辑 / Edit", exact: true });
+	await sidebarEdit.click();
+	await expect(input).toHaveValue(edited);
+	await input.fill("放弃这次修改");
+	await form.getByRole("button", { name: "取消 / Cancel", exact: true }).click();
+	await expect(form).toBeHidden();
+	await expect(card).toContainText("第二行");
+	await sidebarEdit.click();
+	await expect(input).toHaveValue(edited);
+	await input.fill("从侧栏保存");
+	await save.click();
+	await expect(form).toBeHidden();
+	await expect(card).toContainText("从侧栏保存");
+	await page.reload();
+	await expect(page.locator(".dc-margin-card")).toContainText("从侧栏保存");
+	const [updated] = parseComments(await readFile(path, "utf8"));
+	expect(updated).toMatchObject({
+		id: original!.id,
+		quote: original!.quote,
+		author: original!.author,
+		createdAt: original!.createdAt,
+		status: original!.status,
+		thread: [{ ...original!.thread[0], text: "从侧栏保存" }],
+	});
+	await existingHighlight(page);
+});
+
 test.describe("mobile", () => {
 	test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

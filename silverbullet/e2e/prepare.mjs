@@ -38,7 +38,7 @@ const note = [
 	"An ordinary inline <!-- regular HTML comment --> remains visible.",
 	"",
 ].join("\n");
-await Promise.all(["Desktop.md", "Mobile.md"].map((name) => writeFile(join(space, name), note)));
+await Promise.all(["Desktop.md", "Mobile.md", "Editing.md"].map((name) => writeFile(join(space, name), note)));
 await writeFile(join(space, "index.md"), "# Test space\n");
 
 const scrolledNote = [

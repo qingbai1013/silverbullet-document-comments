@@ -4,9 +4,11 @@ import { listComments } from "./comments";
 type Client = {
 	editorView?: EditorView;
 	contentManager?: { isDocumentEditor(): boolean };
+	isReadOnlyMode(): boolean;
 };
 
 type Comment = ReturnType<typeof listComments>[number];
+type OpenEdit = (id: string, index: number, text: string, author: string, timestamp: string) => void;
 type VisibleComment = {
 	comment: Comment;
 	rects: DOMRect[];
@@ -171,8 +173,8 @@ function drawCards(view: EditorView, layer: HTMLElement, visible: VisibleComment
 	for (const button of cards.values()) button.remove();
 }
 
-function renderThread(container: HTMLElement, comment: Comment) {
-	const entries = comment.thread.map((entry) => {
+function renderThread(container: HTMLElement, comment: Comment, openEdit?: OpenEdit) {
+	const entries = comment.thread.map((entry, index) => {
 		const row = document.createElement("div");
 		row.className = "dc-thread-entry";
 		const meta = document.createElement("div");
@@ -181,7 +183,18 @@ function renderThread(container: HTMLElement, comment: Comment) {
 		const text = document.createElement("div");
 		text.className = "dc-comment-text";
 		text.textContent = entry.text;
-		row.append(meta, text);
+		const header = document.createElement("div");
+		header.className = "dc-thread-header";
+		header.append(meta);
+		if (openEdit) {
+			const edit = document.createElement("button");
+			edit.type = "button";
+			edit.className = "dc-edit-entry";
+			edit.textContent = "编辑 / Edit";
+			edit.addEventListener("click", () => openEdit(comment.id, index, entry.text, entry.author, entry.timestamp ?? ""));
+			header.append(edit);
+		}
+		row.append(header, text);
 		return row;
 	});
 	container.replaceChildren(...entries);
@@ -228,7 +241,7 @@ function positionPopover(view: EditorView, panel: HTMLElement, rects: DOMRect[])
 	return true;
 }
 
-function attach(view: EditorView, schedule: () => void) {
+function attach(view: EditorView, schedule: () => void, openEdit: OpenEdit) {
 	const listeners = new AbortController();
 	const { signal } = listeners;
 	const layer = document.createElement("div");
@@ -277,7 +290,8 @@ function attach(view: EditorView, schedule: () => void) {
 		const focus = document.activeElement;
 		opener = focus instanceof HTMLElement && layer.contains(focus) ? focus : undefined;
 		selected = match.comment;
-		renderThread(body, selected);
+		const readOnly = view.state.readOnly || (window as Window & { client?: Client }).client?.isReadOnlyMode();
+		renderThread(body, selected, readOnly ? undefined : openEdit);
 		panel.hidden = false;
 		if (!positionPopover(view, panel, match.rects)) {
 			closePopover();
@@ -401,7 +415,7 @@ function attach(view: EditorView, schedule: () => void) {
 	};
 }
 
-export function install() {
+export function install(openEdit: OpenEdit) {
 	uninstall?.();
 	const workspace = document.getElementById("sb-root");
 	if (!workspace) return;
@@ -419,7 +433,7 @@ export function install() {
 			}
 			if (view !== attached?.view) {
 				attached?.close();
-				attached = attach(view, schedule);
+				attached = attach(view, schedule, openEdit);
 			}
 			attached.draw();
 		});
