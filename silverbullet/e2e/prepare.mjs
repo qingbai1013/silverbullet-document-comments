@@ -53,3 +53,16 @@ const scrolledNote = [
 	...Array.from({ length: 10 }, (_, index) => "Closing paragraph " + (index + 1) + ".\n"),
 ].join("\n");
 await writeFile(join(space, "Scrolling.md"), scrolledNote);
+
+const dense = [
+	note.replace("\n-->", "\nme: 第一条回复\nreader: 第二条回复\n-->"),
+	...Array.from({ length: 3 }, (_, i) => [
+		`原文 <!--c:near${i}-->附近的摘录${i}<!--/c:near${i}-->。`,
+		`<!--co:near${i} by:me at:2026-12-11T17:17:37.832Z status:open quote:"附近的摘录${i}"`,
+		"me: " + "不应被截断的长备注".repeat(i ? 2 : 10) + "最后几个字",
+		"reader: 这一条回复需要直接可见",
+		"-->",
+		"",
+	].join("\n")),
+].join("\n");
+await writeFile(join(space, "Dense.md"), dense);

@@ -22,10 +22,10 @@ const resolvedHighlight = "sb-document-comments-resolved";
 const documentCommentAnchor = /^<!--\/?c:[A-Za-z0-9]+-->$/;
 const marginGap = 12;
 const cardWidth = 288;
-const cardHeight = 68;
+const cardGap = 8;
+const draftSelector = ".dc-edit-form, .dc-reply-form[data-dirty]";
 const minimumMargin = 168;
 const narrow = matchMedia("(max-width: 600px), (pointer: coarse)");
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 let addToSelection: ((snapshot: Snapshot, selection: Selection) => boolean) | undefined;
 
 export function addComment(snapshot: Snapshot, selection: Selection) {
@@ -113,30 +113,6 @@ function paintHighlights(view: EditorView, comments: Comment[]) {
 	return visible;
 }
 
-function commentMetadata(comment: Comment, entry = comment.thread[0]) {
-	const time = Date.parse(entry?.timestamp || comment.createdAt);
-	return [entry?.author || comment.author, Number.isFinite(time) && dateFormat.format(time)].filter(Boolean).join(" · ");
-}
-
-function createCard(comment: Comment, onOpen: (id: string) => void) {
-	const button = document.createElement("button");
-	button.type = "button";
-	button.className = "dc-margin-card";
-	button.dataset.commentId = comment.id;
-	button.setAttribute("aria-haspopup", "dialog");
-	button.setAttribute("aria-label", `查看备注 / View comment: ${comment.quote}`);
-
-	const header = document.createElement("span");
-	header.className = "dc-comment-meta";
-	header.textContent = commentMetadata(comment);
-	const content = document.createElement("span");
-	content.className = "dc-margin-preview";
-	content.textContent = comment.thread[0]?.text || "仅高亮 / Highlight";
-	button.append(header, content);
-	button.addEventListener("click", () => onOpen(comment.id));
-	return button;
-}
-
 function viewportBounds(view: EditorView) {
 	const scroller = view.scrollDOM;
 	const rect = scroller.getBoundingClientRect();
@@ -148,43 +124,117 @@ function viewportBounds(view: EditorView) {
 	return { left, top, right, bottom };
 }
 
-function drawCards(view: EditorView, layer: HTMLElement, visible: VisibleComment[], onOpen: (id: string) => void) {
-	const origin = view.dom.getBoundingClientRect();
-	const bounds = viewportBounds(view);
-	const left = view.contentDOM.getBoundingClientRect().right + marginGap;
-	const width = Math.min(cardWidth, bounds.right - left - marginGap);
-	if (narrow.matches || width < minimumMargin) {
-		layer.replaceChildren();
-		return;
+// Stack cards in passage order. First follow each highlight, then shift a
+// crowded group upward from the bottom. If the entire column cannot fit,
+// keep every message reachable by scrolling the column itself.
+function arrangeCards(layer: HTMLElement, anchors: { card: HTMLElement; top: number }[]) {
+	const heights = anchors.map(({ card }) => card.getBoundingClientRect().height);
+	const positions: number[] = [];
+	let next = 0;
+	for (const [i, { top }] of anchors.entries()) {
+		const y = Math.max(next, top);
+		positions.push(y);
+		next = y + heights[i]! + cardGap;
 	}
-	const cards = new Map(
-		Array.from(layer.querySelectorAll<HTMLButtonElement>("button[data-comment-id]"), (button) => [
-			button.dataset.commentId,
-			button,
-		]),
-	);
-	const anchors = visible
-		.map(({ comment, rects }) => ({
-			comment,
-			first: rects.find((rect) => rect.bottom > bounds.top && rect.top < bounds.bottom),
-		}))
-		.filter((anchor) => anchor.first !== undefined)
-		.sort((a, b) => a.first!.top - b.first!.top);
-	const lastTop = bounds.bottom - cardHeight - 4;
-	let nextTop = bounds.top + 4;
-	for (const { comment, first } of anchors) {
-		const top = Math.max(nextTop, Math.min(first!.top, lastTop));
-		if (top > lastTop) break;
-		const previous = cards.get(comment.id);
-		const button = previous ?? createCard(comment, onOpen);
-		button.style.top = String(top - origin.top) + "px";
-		button.style.width = `${width}px`;
-		button.style.left = String(left - origin.left) + "px";
-		if (!previous) layer.append(button);
-		cards.delete(comment.id);
-		nextTop = top + cardHeight + 6;
+	let bottom = layer.clientHeight;
+	for (let i = anchors.length - 1; i >= 0; i--) {
+		positions[i] = Math.min(positions[i]!, bottom - heights[i]!);
+		bottom = positions[i]! - cardGap;
 	}
-	for (const button of cards.values()) button.remove();
+	const offset = Math.max(0, -(positions[0] ?? 0));
+	for (const [i, { card }] of anchors.entries()) {
+		card.style.top = String(positions[i]! + offset) + "px";
+	}
+	layer.toggleAttribute("data-scrollable", offset > 0);
+}
+
+function marginCards(view: EditorView, layer: HTMLElement, save: Save, schedule: () => void) {
+	const cards = new Map<string, { card: HTMLElement; comment: Comment; page: string; writable: boolean }>();
+	const resize = new ResizeObserver(schedule);
+	function remove(id: string) {
+		const entry = cards.get(id);
+		if (!entry) return;
+		resize.unobserve(entry.card);
+		entry.card.remove();
+		cards.delete(id);
+	}
+	function create(comment: Comment, page: string, writable: boolean, source: string) {
+		const card = document.createElement("article");
+		card.className = "dc-margin-card";
+		card.dataset.commentId = comment.id;
+		card.tabIndex = 0;
+		card.setAttribute("aria-label", "备注 / Comment: " + comment.quote);
+		const refresh = () => {
+			remove(comment.id);
+			schedule();
+		};
+		card.append(thread(comment, { page, source }, writable ? save : undefined, refresh));
+		layer.append(card);
+		resize.observe(card);
+		cards.set(comment.id, { card, comment, page, writable });
+		return card;
+	}
+	return {
+		draw(visible: VisibleComment[], floating?: string) {
+			const client = currentClient();
+			const origin = view.dom.getBoundingClientRect();
+			const bounds = viewportBounds(view);
+			const left = view.contentDOM.getBoundingClientRect().right + marginGap;
+			const width = Math.min(cardWidth, bounds.right - left - marginGap);
+			const height = bounds.bottom - bounds.top - marginGap * 2;
+			const show = !narrow.matches && width >= minimumMargin && height > 0;
+			const page = client?.currentName() ?? "";
+			const writable = !view.state.readOnly && !!client && !client.isReadOnlyMode();
+			const anchors: { comment: Comment; top: number }[] = [];
+			if (show) {
+				for (const { comment, rects } of visible) {
+					if (comment.id === floating) continue;
+					const first = rects.find((rect) => rect.bottom > bounds.top && rect.top < bounds.bottom);
+					if (first) anchors.push({ comment, top: first.top - bounds.top - marginGap });
+				}
+				anchors.sort((a, b) => a.top - b.top);
+			}
+			const wanted = new Map(anchors.map(({ comment }) => [comment.id, comment]));
+			for (const [id, entry] of cards) {
+				// Keep an in-progress draft through scroll and same-page updates.
+				// Its captured snapshot still has to match before it can be saved.
+				if (page === entry.page && entry.card.querySelector(draftSelector)) {
+					entry.card.hidden = !wanted.has(id);
+				} else if (page !== entry.page || wanted.get(id) !== entry.comment || writable !== entry.writable) {
+					remove(id);
+				} else {
+					entry.card.hidden = false;
+				}
+			}
+			layer.hidden = !anchors.length;
+			if (layer.hidden) return;
+			layer.style.left = String(left - origin.left) + "px";
+			layer.style.top = String(bounds.top + marginGap - origin.top) + "px";
+			layer.style.width = width + "px";
+			layer.style.height = height + "px";
+			let source: string | undefined;
+			const rows = anchors.map(({ comment, top }) => {
+				const existing = cards.get(comment.id);
+				return { top, card: existing?.card ?? create(comment, page, writable, source ??= view.state.doc.toString()) };
+			});
+			arrangeCards(layer, rows);
+		},
+		focus(id: string) {
+			const card = cards.get(id)?.card;
+			if (!card || card.hidden || layer.hidden) return false;
+			const field = card.querySelector<HTMLTextAreaElement>(".dc-edit-form textarea, .dc-reply-form[data-dirty] textarea");
+			(field ?? card).focus({ preventScroll: true });
+			const top = card.offsetTop;
+			if (top < layer.scrollTop || top + card.offsetHeight > layer.scrollTop + layer.clientHeight) {
+				layer.scrollTop = top;
+			}
+			return true;
+		},
+		close() {
+			resize.disconnect();
+			cards.clear();
+		},
+	};
 }
 
 type Anchor = Pick<DOMRect, "top" | "bottom" | "left">;
@@ -229,6 +279,13 @@ function attach(view: EditorView, schedule: () => void, save: Save) {
 	const { signal } = listeners;
 	const layer = document.createElement("div");
 	layer.className = "dc-margin-layer";
+	const margin = marginCards(view, layer, save, schedule);
+	layer.addEventListener("keydown", (event) => {
+		if (event.key === "Escape") {
+			event.preventDefault();
+			view.focus();
+		}
+	}, { signal });
 	const markerStyle = document.createElement("style");
 	markerStyle.className = "dc-marker-style";
 	const panel = document.createElement("section");
@@ -252,17 +309,10 @@ function attach(view: EditorView, schedule: () => void, save: Save) {
 
 	let visible: VisibleComment[] = [];
 	let selected: Comment | undefined;
-	let opener: HTMLElement | undefined;
 	let creation: Selection | undefined;
 	let page = "";
 	function composing() {
-		return panel.querySelector(".dc-edit-form, .dc-reply-form[data-dirty]");
-	}
-	function updateMarginPreview() {
-		for (const card of layer.querySelectorAll<HTMLElement>(".dc-margin-card")) {
-			const expanded = card.dataset.commentId === selected?.id;
-			card.toggleAttribute("data-expanded", expanded);
-		}
+		return panel.querySelector(draftSelector);
 	}
 	function closePopover(restoreFocus = false) {
 		if (panel.hidden) return;
@@ -270,9 +320,8 @@ function attach(view: EditorView, schedule: () => void, save: Save) {
 		creation = undefined;
 		body.replaceChildren();
 		panel.hidden = true;
-		updateMarginPreview();
-		if (restoreFocus && opener?.isConnected) opener.focus({ preventScroll: true });
-		opener = undefined;
+		schedule();
+		if (restoreFocus && !narrow.matches) view.focus();
 	}
 	function refreshThread() {
 		const id = selected?.id;
@@ -287,8 +336,10 @@ function attach(view: EditorView, schedule: () => void, save: Save) {
 		if (!match || composing() || source !== view.state.doc) return;
 		const client = currentClient();
 		if (!client) return;
-		const focus = document.activeElement;
-		opener = focus instanceof HTMLElement && layer.contains(focus) ? focus : undefined;
+		if (margin.focus(id)) {
+			closePopover();
+			return;
+		}
 		selected = match.comment;
 		page = client.currentName();
 		const readOnly = view.state.readOnly || client.isReadOnlyMode();
@@ -300,7 +351,6 @@ function attach(view: EditorView, schedule: () => void, save: Save) {
 			return;
 		}
 		panel.focus({ preventScroll: true });
-		updateMarginPreview();
 	}
 	function selectionAnchors({ from, to }: Selection) {
 		const anchors: Anchor[] = [];
@@ -431,12 +481,12 @@ function attach(view: EditorView, schedule: () => void, save: Save) {
 			if (source !== view.state.doc) {
 				source = view.state.doc;
 				comments = listComments(source.toString());
-				layer.replaceChildren();
 				if (!composing()) closePopover();
 			}
 			styleAnchorMarkers(view, markerStyle);
 			visible = paintHighlights(view, comments);
-			drawCards(view, layer, visible, openPopover);
+			// A narrow-window popover can outlive a resize to desktop width.
+			margin.draw(visible, selected?.id);
 			if (panel.hidden) return;
 			if (page !== currentClient()?.currentName()) {
 				closePopover();
@@ -451,10 +501,10 @@ function attach(view: EditorView, schedule: () => void, save: Save) {
 			}
 			const anchors = creation ? selectionAnchors(creation) : match?.rects ?? [];
 			if (!positionPopover(view, panel, anchors) && !composing()) closePopover();
-			else updateMarginPreview();
 		},
 		close() {
 			listeners.abort();
+			margin.close();
 			resize.disconnect();
 			layer.remove();
 			panel.remove();

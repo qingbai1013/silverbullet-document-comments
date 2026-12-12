@@ -8,6 +8,8 @@ const selection = "Select";
 const entry = "网页测试备注 📝";
 const popover = (page: Page) => page.getByRole("dialog", { name: "备注 / Comment", exact: true });
 
+const margin = (page: Page, id = "abc123") => page.locator(`.dc-margin-card[data-comment-id="${id}"]`);
+
 async function openNote(page: Page, name: string) {
 	await page.goto("/" + name);
 	await expect(page.locator(".cm-content")).toContainText("add a new comment");
@@ -73,21 +75,16 @@ async function verifySave(page: Page, name: string) {
 	await expect(card).toBeVisible();
 }
 
-test("desktop highlights existing text, opens its margin card and saves a new comment", async ({ page }) => {
+test("desktop displays the full card immediately and saves a new comment", async ({ page }) => {
 	await openNote(page, "Desktop");
 
 	await expect(page.getByRole("button", { name: "Resolve", exact: true })).toHaveCount(0);
 	await existingHighlight(page);
 	const marginCard = page.locator(".dc-margin-card").filter({ hasText: "来自 Obsidian" });
 	await expect(marginCard).toBeVisible();
-	await marginCard.click();
-	await expect(popover(page)).toContainText("来自 Obsidian");
-	await expect(marginCard).toBeHidden();
-	await expect(page.locator(".dc-comment-list")).toHaveCount(0);
-	await page.keyboard.press("Escape");
+	await expect(marginCard.getByRole("textbox", { name: /Reply/ })).toBeVisible();
 	await expect(popover(page)).toBeHidden();
-	await expect(marginCard).toBeVisible();
-	await expect(marginCard).toBeFocused();
+	await expect(page.locator(".dc-comment-list")).toHaveCount(0);
 	await page.locator('[title^="本页备注"]').click();
 	const card = page.locator(".dc-comment-card").filter({ hasText: "来自 Obsidian" });
 	await expect(card).toBeVisible();
@@ -108,7 +105,7 @@ test("desktop highlights existing text, opens its margin card and saves a new co
 	await verifySave(page, "Desktop");
 });
 
-test("desktop opens a comment from its highlight without showing Markdown markers or an inline button", async ({ page }) => {
+test("desktop focuses the matching card without duplicating it or showing Markdown markers", async ({ page }) => {
 	await openNote(page, "Desktop");
 	await existingHighlight(page);
 	const text = page.locator(".cm-content");
@@ -137,7 +134,8 @@ test("desktop opens a comment from its highlight without showing Markdown marker
 	await expect(text.getByRole("button", { name: "查看备注 / View comments", exact: true })).toHaveCount(0);
 	const point = await highlightPoint(page, "旧批注原文");
 	await page.mouse.click(point.x, point.y);
-	await expect(popover(page)).toContainText("来自 Obsidian");
+	await expect(margin(page)).toBeFocused();
+	await expect(popover(page)).toBeHidden();
 	await expect(page.locator(".dc-comment-list")).toHaveCount(0);
 	await text.locator(".cm-line").filter({ hasText: "add a new comment" }).click();
 	await expect(popover(page)).toBeHidden();
@@ -151,8 +149,9 @@ test("margin cards follow scrolling and clear when navigating to a different not
 	const lowerCard = page.locator('.dc-margin-card[data-comment-id="bottom01"]');
 	await expect(topCard).toBeVisible();
 	await expect(lowerCard).toHaveCount(0);
-	await topCard.click();
-	await expect(popover(page)).toContainText("来自 Obsidian");
+	await expect(topCard).toContainText("来自 Obsidian");
+	const draft = topCard.getByRole("textbox", { name: /Reply/ });
+	await draft.fill("滚动前未发送");
 
 	await page.evaluate(() => {
 		const view = (window as any).client.editorView;
@@ -162,11 +161,10 @@ test("margin cards follow scrolling and clear when navigating to a different not
 	const lowerLine = page.locator(".cm-line").filter({ hasText: "另一段原文" }).first();
 	await lowerLine.evaluate((line) => line.scrollIntoView({ block: "center" }));
 	await expect(lowerCard).toBeVisible();
-	await expect(topCard).toHaveCount(0);
+	await expect(topCard).toBeHidden();
 	await expect(popover(page)).toBeHidden();
-	await lowerCard.click();
-	await expect(popover(page)).toContainText("页尾的备注");
-	const alignment = () => popover(page).evaluate((card) => {
+	await expect(lowerCard).toContainText("页尾的备注");
+	const alignment = () => lowerCard.evaluate((card) => {
 		const range = Array.from(CSS.highlights.get("sb-document-comments") ?? []).find(
 			(candidate): candidate is Range => candidate instanceof Range && candidate.toString() === "另一段原文",
 		);
@@ -187,6 +185,9 @@ test("margin cards follow scrolling and clear when navigating to a different not
 	await page.locator(".cm-scroller").evaluate((scroller) => { scroller.scrollTop += 90; });
 	await expect.poll(async () => (await alignment()).top).toBeLessThan(initial.top - 50);
 	expect((await alignment()).vertical).toBeLessThanOrEqual(4);
+	await page.locator(".cm-scroller").evaluate((scroller) => { scroller.scrollTop = 0; });
+	await expect(draft).toBeVisible();
+	await expect(draft).toHaveValue("滚动前未发送");
 
 	await page.evaluate(() => (window as any).client.navigate({ path: "index.md" }));
 	await expect(page.locator(".cm-content")).toContainText("Test space");
@@ -202,14 +203,14 @@ test("edits and cancels from both comment views without changing the anchor or m
 	const [original] = parseComments(await readFile(path, "utf8"));
 	const point = await highlightPoint(page, "旧批注原文");
 	await page.mouse.click(point.x, point.y);
-	await popover(page).getByRole("button", { name: "编辑 / Edit", exact: true }).click();
+	await margin(page).getByRole("button", { name: "编辑 / Edit", exact: true }).click();
 	const form = page.locator(".dc-edit-form");
 	const input = form.getByRole("textbox", { name: /Comment text/ });
 	const save = form.getByRole("button", { name: "保存 / Save", exact: true });
 	await expect(input).toHaveValue("来自 Obsidian");
 	await expect(input).toBeFocused();
-	await expect(popover(page).locator(".dc-thread-entry .dc-edit-form")).toBeVisible();
-	await expect(popover(page).locator(".dc-reply-form")).toBeHidden();
+	await expect(margin(page).locator(".dc-thread-entry .dc-edit-form")).toBeVisible();
+	await expect(margin(page).locator(".dc-reply-form")).toBeHidden();
 	const box = (await form.boundingBox())!;
 	expect(box.width).toBeLessThanOrEqual(264);
 	expect(box.height).toBeLessThanOrEqual(100);
@@ -217,8 +218,8 @@ test("edits and cancels from both comment views without changing the anchor or m
 	await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
 	await expect(input).toBeFocused();
 	await input.press("Escape");
-	await expect(popover(page)).toContainText("来自 Obsidian");
-	await popover(page).getByRole("button", { name: /Edit/ }).click();
+	await expect(margin(page)).toContainText("来自 Obsidian");
+	await margin(page).getByRole("button", { name: /Edit/ }).click();
 	await input.fill("   ");
 	await save.click();
 	await expect(form.getByRole("alert")).toContainText("备注不能为空");
@@ -266,8 +267,7 @@ test("edits and cancels from both comment views without changing the anchor or m
 
 test("replies and edits one message in place, preserving its neighbours", async ({ page }) => {
 	await openNote(page, "Replies");
-	await page.locator(".dc-margin-card").click();
-	const panel = popover(page);
+	const panel = margin(page);
 	const reply = panel.getByRole("textbox", { name: /Reply/ });
 	await reply.fill("好的");
 	await reply.press("Shift+Enter");
@@ -292,8 +292,7 @@ test("replies and edits one message in place, preserving its neighbours", async 
 
 test("keeps a draft available when the underlying note changes during editing", async ({ page }) => {
 	await openNote(page, "Concurrent");
-	await page.locator(".dc-margin-card").click();
-	const panel = popover(page);
+	const panel = margin(page);
 	await panel.getByRole("button", { name: /Edit/ }).click();
 	const input = panel.getByRole("textbox", { name: /Comment text/ });
 	await input.fill("保留草稿");
@@ -306,8 +305,40 @@ test("keeps a draft available when the underlying note changes during editing", 
 	await expect(panel.getByRole("alert")).toContainText("笔记已变动");
 	await expect(input).toHaveValue("保留草稿");
 	await input.press("Escape");
-	await expect(panel).toBeHidden();
-	await expect(page.locator(".dc-margin-card")).toContainText("来自另一台设备");
+	await expect(input).toBeHidden();
+	await expect(panel).toContainText("来自另一台设备");
+});
+
+test("shows every entry before interaction and packs adjacent threads without clipping", async ({ page }) => {
+	await page.setViewportSize({ width: 1540, height: 1200 });
+	await openNote(page, "Dense");
+	const cards = page.locator(".dc-margin-card");
+	await expect(cards).toHaveCount(4);
+	await expect(margin(page).locator(".dc-comment-text")).toHaveText(["来自 Obsidian", "第一条回复", "第二条回复"]);
+	await expect(margin(page, "near0")).toContainText("最后几个字");
+	await expect(margin(page, "near0").getByRole("textbox", { name: /Reply/ })).toBeVisible();
+	const checkLayout = () => cards.evaluateAll((items) => {
+		const rows = items.map((item) => item.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+		return {
+			readable: items.every((item) => [item, ...item.querySelectorAll(".dc-comment-text")].every(
+				(el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1)),
+			separate: rows.every((row, i) => !i || row.top >= rows[i - 1]!.bottom + 6),
+			inView: rows.every((row) => row.top >= 0 && row.bottom <= window.innerHeight),
+		};
+	});
+	await expect.poll(checkLayout).toEqual({ readable: true, separate: true, inView: true });
+	await page.setViewportSize({ width: 1540, height: 540 });
+	const column = page.locator(".dc-margin-layer[data-scrollable]");
+	await expect(column).toBeVisible();
+	await column.hover();
+	await page.mouse.wheel(0, 150);
+	await expect.poll(() => column.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+	const target = await highlightPoint(page, "附近的摘录2");
+	await page.mouse.click(target.x, target.y);
+	await expect(margin(page, "near2")).toBeFocused();
+	await expect(margin(page, "near2").getByText("这一条回复需要直接可见")).toBeInViewport();
+	await expect(cards).toHaveCount(4);
+	await expect(popover(page)).toBeHidden();
 });
 
 test.describe("mobile", () => {

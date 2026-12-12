@@ -12,9 +12,10 @@ files:
 
 Select text, then choose **添加备注 / Add comment** in the selection toolbar or
 mobile keyboard bar. Open **本页备注 / Page comments** from the top bar to read
-threads and jump to their passages. Click or tap a highlight to read its thread
-beside the passage. You can also open it from a margin card on wide screens.
-Use the pencil to edit an entry in place. Reply at the bottom of an open card.
+threads and jump to their passages. On wide screens the margin shows each full
+thread beside its passage. Click a highlight to focus the matching card. On
+narrow screens tap the highlight to open it. Use the pencil to edit an entry
+in place or reply at the bottom of a card.
 Enter saves, Shift+Enter adds a line, and Escape cancels.
 
 Set your author name in your Space Lua configuration:
@@ -384,19 +385,22 @@ if not ok then js.log("Document Comments visuals:", reason) end
 
 .dc-margin-layer {
   position: absolute;
-  inset: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+  scrollbar-width: thin;
   pointer-events: none;
   z-index: 3;
 }
 
-.dc-comment-popover {
+.dc-margin-layer[data-scrollable] {
+  pointer-events: auto;
+}
+
+.dc-margin-card, .dc-comment-popover {
   position: absolute;
-  z-index: 4;
   box-sizing: border-box;
   padding: 10px 12px;
-  overflow: auto;
-  overscroll-behavior: contain;
   overflow-wrap: anywhere;
   font: 13px/1.5 system-ui, sans-serif;
   color: var(--editor-text-color);
@@ -406,7 +410,27 @@ if not ok then js.log("Document Comments visuals:", reason) end
   box-shadow: 0 7px 22px rgb(0 0 0 / 20%), 0 2px 4px rgb(0 0 0 / 12%);
 }
 
-.dc-comment-popover[hidden] {
+.dc-comment-popover {
+  z-index: 4;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.dc-margin-card {
+  width: 100%;
+  pointer-events: auto;
+  text-align: start;
+  user-select: text;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 10%);
+}
+
+.dc-margin-card:focus,
+.dc-margin-card:focus-within {
+  outline: none;
+  border-color: #b98000;
+}
+
+.dc-margin-layer[hidden], .dc-margin-card[hidden], .dc-comment-popover[hidden] {
   display: none;
 }
 
@@ -441,52 +465,5 @@ if not ok then js.log("Document Comments visuals:", reason) end
 
 .dc-popover-dismiss:hover {
   background: var(--subtle-background-color);
-}
-
-.dc-margin-card {
-  position: absolute;
-  box-sizing: border-box;
-  height: 68px;
-  padding: 8px 10px;
-  display: grid;
-  grid-template-rows: auto 1fr;
-  align-content: start;
-  text-align: start;
-  overflow: hidden;
-  pointer-events: auto;
-  cursor: pointer;
-  color: var(--editor-text-color);
-  background: var(--ui-surface-section-background-color);
-  border: 1px solid var(--ui-surface-border-color);
-  border-radius: 7px;
-}
-
-.dc-margin-card[data-expanded] {
-  visibility: hidden;
-}
-
-.dc-margin-card:hover,
-.dc-margin-card:focus-visible {
-  border-color: #b98000;
-}
-
-.dc-margin-card .dc-comment-meta {
-  display: block;
-  padding: 0;
-  font-size: 12px;
-  opacity: 0.75;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.dc-margin-preview {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  font-size: 0.9em;
-  line-height: 1.3;
 }
 ```

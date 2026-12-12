@@ -4,7 +4,7 @@ This fork adapts [Kyle McDonald's Document Comments](https://github.com/kylemcd/
 
 - Select a passage and use **添加备注 / Add comment** in the desktop selection toolbar or mobile keyboard bar.
 - Open **本页备注 / Page comments** from the top bar. The right panel shows the existing threads and can jump to the text. Narrow screens show SilverBullet's drawer.
-- Click or tap a highlight to open its thread beside the passage, or above or below it on a narrow screen. Wide editors also show a clickable preview in the margin. Type a reply at the bottom of an open thread.
+- Wide editors show full threads in the margin, including every reply. Edit or reply directly in the card. If the cards exceed the available height, scroll the margin or click a highlight to focus its thread. On narrow screens tap the highlight to open the card above or below the passage.
 - Hover over a message and use the pencil to edit it in place. On touch screens the pencil stays visible. The page panel uses the same editor. Press Enter to save, Shift+Enter for a new line or Escape to cancel. The checkmark saves an edit and the up arrow sends a reply.
 - Existing comments are read with the upstream parser and new ones are written with the upstream edit generator.
 

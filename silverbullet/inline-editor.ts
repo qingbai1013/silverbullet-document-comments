@@ -105,8 +105,8 @@ export function composer(snapshot: Snapshot, target: Target, save: Save, onCance
 	return { form, focus };
 }
 
-// The page panel and floating card use the same editor. Only an expanded
-// passage shows the reply field, keeping a long page index compact.
+// Margin cards and popovers include a reply field. The page panel uses
+// the same entry editor without adding a composer to every index item.
 export function thread(comment: Comment, snapshot: Snapshot, save?: Save, refresh?: () => void) {
 	const container = document.createElement("div");
 	container.className = "dc-thread";
