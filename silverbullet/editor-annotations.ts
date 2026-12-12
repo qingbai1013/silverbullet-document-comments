@@ -1,14 +1,17 @@
 import type { EditorView } from "@codemirror/view";
 import { listComments } from "./comments";
+import { composer, thread, type Save, type Selection, type Snapshot } from "./inline-editor";
+
+export { thread };
 
 type Client = {
+	currentName(): string;
 	editorView?: EditorView;
 	contentManager?: { isDocumentEditor(): boolean };
 	isReadOnlyMode(): boolean;
 };
 
 type Comment = ReturnType<typeof listComments>[number];
-type OpenEdit = (id: string, index: number, text: string, author: string, timestamp: string) => void;
 type VisibleComment = {
 	comment: Comment;
 	rects: DOMRect[];
@@ -18,16 +21,27 @@ const openHighlight = "sb-document-comments";
 const resolvedHighlight = "sb-document-comments-resolved";
 const documentCommentAnchor = /^<!--\/?c:[A-Za-z0-9]+-->$/;
 const marginGap = 12;
+const cardWidth = 288;
 const cardHeight = 68;
 const minimumMargin = 168;
 const narrow = matchMedia("(max-width: 600px), (pointer: coarse)");
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+let addToSelection: ((snapshot: Snapshot, selection: Selection) => boolean) | undefined;
+
+export function addComment(snapshot: Snapshot, selection: Selection) {
+	return addToSelection?.(snapshot, selection) ?? false;
+}
+
 let uninstall: (() => void) | undefined;
+
+function currentClient() {
+	return (window as Window & { client?: Client }).client;
+}
 
 function activeEditor() {
 	// SilverBullet publishes the current client on window. All geometry is read
 	// through CodeMirror's view API, without modifying the note or its content DOM.
-	const client = (window as Window & { client?: Client }).client;
+	const client = currentClient();
 	return client?.contentManager?.isDocumentEditor() ? undefined : client?.editorView;
 }
 
@@ -138,7 +152,7 @@ function drawCards(view: EditorView, layer: HTMLElement, visible: VisibleComment
 	const origin = view.dom.getBoundingClientRect();
 	const bounds = viewportBounds(view);
 	const left = view.contentDOM.getBoundingClientRect().right + marginGap;
-	const width = Math.min(260, bounds.right - left - marginGap);
+	const width = Math.min(cardWidth, bounds.right - left - marginGap);
 	if (narrow.matches || width < minimumMargin) {
 		layer.replaceChildren();
 		return;
@@ -173,40 +187,9 @@ function drawCards(view: EditorView, layer: HTMLElement, visible: VisibleComment
 	for (const button of cards.values()) button.remove();
 }
 
-function renderThread(container: HTMLElement, comment: Comment, openEdit?: OpenEdit) {
-	const entries = comment.thread.map((entry, index) => {
-		const row = document.createElement("div");
-		row.className = "dc-thread-entry";
-		const meta = document.createElement("div");
-		meta.className = "dc-comment-meta";
-		meta.textContent = commentMetadata(comment, entry);
-		const text = document.createElement("div");
-		text.className = "dc-comment-text";
-		text.textContent = entry.text;
-		const header = document.createElement("div");
-		header.className = "dc-thread-header";
-		header.append(meta);
-		if (openEdit) {
-			const edit = document.createElement("button");
-			edit.type = "button";
-			edit.className = "dc-edit-entry";
-			edit.textContent = "编辑 / Edit";
-			edit.addEventListener("click", () => openEdit(comment.id, index, entry.text, entry.author, entry.timestamp ?? ""));
-			header.append(edit);
-		}
-		row.append(header, text);
-		return row;
-	});
-	container.replaceChildren(...entries);
-	if (!entries.length) container.textContent = "仅高亮 / Highlight";
-	if (comment.status === "resolved") {
-		const status = document.createElement("small");
-		status.textContent = "已解决 / Resolved";
-		container.append(status);
-	}
-}
+type Anchor = Pick<DOMRect, "top" | "bottom" | "left">;
 
-function positionPopover(view: EditorView, panel: HTMLElement, rects: DOMRect[]) {
+function positionPopover(view: EditorView, panel: HTMLElement, rects: Anchor[]) {
 	const bounds = viewportBounds(view);
 	const anchors = rects.filter((rect) => rect.bottom > bounds.top && rect.top < bounds.bottom);
 	const first = anchors[0];
@@ -217,7 +200,7 @@ function positionPopover(view: EditorView, panel: HTMLElement, rects: DOMRect[])
 	const columnRight = view.contentDOM.getBoundingClientRect().right;
 	const margin = bounds.right - columnRight - 2 * marginGap;
 	const beside = !narrow.matches && margin >= minimumMargin;
-	const width = Math.min(300, beside ? margin : bounds.right - bounds.left - 2 * marginGap);
+	const width = Math.min(cardWidth, beside ? margin : bounds.right - bounds.left - 2 * marginGap);
 	if (width <= 0) return false;
 
 	panel.style.width = String(width) + "px";
@@ -241,7 +224,7 @@ function positionPopover(view: EditorView, panel: HTMLElement, rects: DOMRect[])
 	return true;
 }
 
-function attach(view: EditorView, schedule: () => void, openEdit: OpenEdit) {
+function attach(view: EditorView, schedule: () => void, save: Save) {
 	const listeners = new AbortController();
 	const { signal } = listeners;
 	const layer = document.createElement("div");
@@ -270,6 +253,11 @@ function attach(view: EditorView, schedule: () => void, openEdit: OpenEdit) {
 	let visible: VisibleComment[] = [];
 	let selected: Comment | undefined;
 	let opener: HTMLElement | undefined;
+	let creation: Selection | undefined;
+	let page = "";
+	function composing() {
+		return panel.querySelector(".dc-edit-form, .dc-reply-form[data-dirty]");
+	}
 	function updateMarginPreview() {
 		for (const card of layer.querySelectorAll<HTMLElement>(".dc-margin-card")) {
 			const expanded = card.dataset.commentId === selected?.id;
@@ -277,21 +265,35 @@ function attach(view: EditorView, schedule: () => void, openEdit: OpenEdit) {
 		}
 	}
 	function closePopover(restoreFocus = false) {
-		if (!selected) return;
+		if (panel.hidden) return;
 		selected = undefined;
+		creation = undefined;
+		body.replaceChildren();
 		panel.hidden = true;
 		updateMarginPreview();
 		if (restoreFocus && opener?.isConnected) opener.focus({ preventScroll: true });
 		opener = undefined;
 	}
+	function refreshThread() {
+		const id = selected?.id;
+		closePopover();
+		schedule();
+		if (id) requestAnimationFrame(() => {
+			if (!signal.aborted && panel.hidden) openPopover(id);
+		});
+	}
 	function openPopover(id: string) {
 		const match = visible.find(({ comment }) => comment.id === id);
-		if (!match) return;
+		if (!match || composing() || source !== view.state.doc) return;
+		const client = currentClient();
+		if (!client) return;
 		const focus = document.activeElement;
 		opener = focus instanceof HTMLElement && layer.contains(focus) ? focus : undefined;
 		selected = match.comment;
-		const readOnly = view.state.readOnly || (window as Window & { client?: Client }).client?.isReadOnlyMode();
-		renderThread(body, selected, readOnly ? undefined : openEdit);
+		page = client.currentName();
+		const readOnly = view.state.readOnly || client.isReadOnlyMode();
+		const snapshot = { page, source: view.state.doc.toString() };
+		body.replaceChildren(thread(selected, snapshot, readOnly ? undefined : save, refreshThread));
 		panel.hidden = false;
 		if (!positionPopover(view, panel, match.rects)) {
 			closePopover();
@@ -300,13 +302,49 @@ function attach(view: EditorView, schedule: () => void, openEdit: OpenEdit) {
 		panel.focus({ preventScroll: true });
 		updateMarginPreview();
 	}
+	function selectionAnchors({ from, to }: Selection) {
+		const anchors: Anchor[] = [];
+		for (const segment of view.visibleRanges) {
+			if (segment.to < from || segment.from > to) continue;
+			for (const offset of [Math.max(from, segment.from), Math.min(to, segment.to)]) {
+				const point = view.coordsAtPos(offset);
+				if (point) anchors.push(point);
+			}
+		}
+		return anchors;
+	}
+	function openNew(snapshot: Snapshot, selection: Selection) {
+		if (view.state.readOnly || snapshot.page !== currentClient()?.currentName() ||
+			snapshot.source !== view.state.doc.toString()) return false;
+		if (composing()) {
+			panel.querySelector("textarea")?.focus();
+			return true;
+		}
+		const anchors = selectionAnchors(selection);
+		closePopover();
+		page = snapshot.page;
+		creation = selection;
+		const finish = () => {
+			closePopover();
+			view.focus();
+		};
+		const { form, focus } = composer(snapshot, { mode: "create", selection }, save, finish, finish);
+		body.replaceChildren(form);
+		panel.hidden = false;
+		if (!positionPopover(view, panel, anchors)) {
+			closePopover();
+			return false;
+		}
+		focus();
+		return true;
+	}
 	dismiss.addEventListener("click", () => closePopover(true), { signal });
 	document.addEventListener("pointerdown", (event) => {
 		const target = event.target;
-		if (selected && target instanceof Node && !panel.contains(target) && !layer.contains(target)) closePopover();
+		if (!panel.hidden && !composing() && target instanceof Node && !panel.contains(target) && !layer.contains(target)) closePopover();
 	}, { signal, capture: true });
 	panel.addEventListener("keydown", (event) => {
-		if (event.key === "Escape") {
+		if (event.key === "Escape" && !composing()) {
 			event.preventDefault();
 			closePopover(true);
 		}
@@ -383,25 +421,37 @@ function attach(view: EditorView, schedule: () => void, openEdit: OpenEdit) {
 	const resize = new ResizeObserver(schedule);
 	resize.observe(view.dom);
 	resize.observe(view.contentDOM);
+	resize.observe(body);
 	let source: EditorView["state"]["doc"] | undefined;
 	let comments: Comment[] = [];
 	return {
 		view,
+		openNew,
 		draw() {
 			if (source !== view.state.doc) {
 				source = view.state.doc;
 				comments = listComments(source.toString());
 				layer.replaceChildren();
-				closePopover();
+				if (!composing()) closePopover();
 			}
 			styleAnchorMarkers(view, markerStyle);
 			visible = paintHighlights(view, comments);
 			drawCards(view, layer, visible, openPopover);
-			if (selected) {
-				const match = visible.find(({ comment }) => comment === selected);
-				if (!match || !positionPopover(view, panel, match.rects)) closePopover();
-				else updateMarginPreview();
+			if (panel.hidden) return;
+			if (page !== currentClient()?.currentName()) {
+				closePopover();
+				return;
 			}
+			const match = visible.find(({ comment }) => comment.id === selected?.id);
+			// After a concurrent change, keep the draft for copying, but never
+			// restore a stale thread once editing ends.
+			if (selected && !composing() && match?.comment !== selected) {
+				closePopover();
+				return;
+			}
+			const anchors = creation ? selectionAnchors(creation) : match?.rects ?? [];
+			if (!positionPopover(view, panel, anchors) && !composing()) closePopover();
+			else updateMarginPreview();
 		},
 		close() {
 			listeners.abort();
@@ -415,7 +465,7 @@ function attach(view: EditorView, schedule: () => void, openEdit: OpenEdit) {
 	};
 }
 
-export function install(openEdit: OpenEdit) {
+export function install(save: Save) {
 	uninstall?.();
 	const workspace = document.getElementById("sb-root");
 	if (!workspace) return;
@@ -433,7 +483,7 @@ export function install(openEdit: OpenEdit) {
 			}
 			if (view !== attached?.view) {
 				attached?.close();
-				attached = attach(view, schedule, openEdit);
+				attached = attach(view, schedule, save);
 			}
 			attached.draw();
 		});
@@ -443,7 +493,9 @@ export function install(openEdit: OpenEdit) {
 		if (view !== attached?.view || records.some((record) => view?.contentDOM.contains(record.target))) schedule();
 	});
 	changes.observe(workspace, { subtree: true, childList: true, characterData: true });
+	addToSelection = (snapshot, selection) => attached?.openNew(snapshot, selection) ?? false;
 	uninstall = () => {
+		addToSelection = undefined;
 		cancelAnimationFrame(frame);
 		changes.disconnect();
 		attached?.close();

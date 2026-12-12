@@ -1,4 +1,4 @@
-import { computeAddComment, computeEditEntry } from "../src/editor/edits";
+import { computeAddComment, computeAppendReply, computeEditEntry } from "../src/editor/edits";
 import { resolveCodeAnchor } from "../src/format/code-anchor";
 import { generateId } from "../src/format/ids";
 import { anchorRange, existingIds, parseComments } from "../src/format/parse";
@@ -32,6 +32,21 @@ export function editCommentEntry(source: string, id: string, index: number, valu
 	return result.isErr() ? { error: result.error } : { changes: result.value };
 }
 
+function authorName(author: string) {
+	return author.trim().replace(/[\r\n:()]/g, " ").trim() || "me";
+}
+
+export function replyToComment(source: string, id: string, value: string, author: string) {
+	const text = value.trim();
+	if (!text) return { error: "回复不能为空 / A reply cannot be empty." };
+	const result = computeAppendReply(source, id, {
+		createdAt: new Date().toISOString(),
+		author: authorName(author),
+		text,
+	});
+	return result.isErr() ? { error: result.error } : { changes: result.value };
+}
+
 export function createComment(
 	source: string,
 	from: number,
@@ -42,15 +57,10 @@ export function createComment(
 ) {
 	if (!text.trim()) return { error: "Enter a comment before saving." };
 
-	const name =
-		author
-			.trim()
-			.replace(/[\r\n:()]/g, " ")
-			.trim() || "me";
 	const result = computeAddComment(source, from, to, {
 		id: generateId(existingIds(source)),
 		createdAt: new Date().toISOString(),
-		author: name,
+		author: authorName(author),
 		text: text.trim(),
 		expected,
 		allowEmpty: false,

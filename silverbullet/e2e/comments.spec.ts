@@ -45,10 +45,13 @@ async function selectText(page: Page) {
 }
 
 async function verifySave(page: Page, name: string) {
-	const prompt = page.locator(".sb-prompt-input");
-	await expect(prompt).toBeVisible();
-	await prompt.fill(entry);
-	await page.locator(".sb-prompt").getByRole("button", { name: "Ok" }).click();
+	const form = popover(page).locator(".dc-edit-form");
+	const input = form.getByRole("textbox", { name: /Comment text/ });
+	await expect(input).toBeFocused();
+	await expect(page.locator(".sb-prompt")).toHaveCount(0);
+	await input.fill(entry);
+	await form.getByRole("button", { name: /Save/ }).click();
+	await expect(form).toBeHidden();
 	await expect
 		.poll(async () => {
 			const text = await readFile(join(fixtureRoot, "test-space", name + ".md"), "utf8");
@@ -204,6 +207,18 @@ test("edits and cancels from both comment views without changing the anchor or m
 	const input = form.getByRole("textbox", { name: /Comment text/ });
 	const save = form.getByRole("button", { name: "保存 / Save", exact: true });
 	await expect(input).toHaveValue("来自 Obsidian");
+	await expect(input).toBeFocused();
+	await expect(popover(page).locator(".dc-thread-entry .dc-edit-form")).toBeVisible();
+	await expect(popover(page).locator(".dc-reply-form")).toBeHidden();
+	const box = (await form.boundingBox())!;
+	expect(box.width).toBeLessThanOrEqual(264);
+	expect(box.height).toBeLessThanOrEqual(100);
+	expect(box.x).toBeGreaterThan(point.x);
+	await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+	await expect(input).toBeFocused();
+	await input.press("Escape");
+	await expect(popover(page)).toContainText("来自 Obsidian");
+	await popover(page).getByRole("button", { name: /Edit/ }).click();
 	await input.fill("   ");
 	await save.click();
 	await expect(form.getByRole("alert")).toContainText("备注不能为空");
@@ -219,6 +234,7 @@ test("edits and cancels from both comment views without changing the anchor or m
 	const card = page.locator(".dc-comment-card");
 	const sidebarEdit = card.getByRole("button", { name: "编辑 / Edit", exact: true });
 	await sidebarEdit.click();
+	await expect(card.locator(".dc-edit-form")).toBeVisible();
 	await expect(input).toHaveValue(edited);
 	await input.fill("放弃这次修改");
 	await form.getByRole("button", { name: "取消 / Cancel", exact: true }).click();
@@ -231,6 +247,10 @@ test("edits and cancels from both comment views without changing the anchor or m
 	await expect(form).toBeHidden();
 	await expect(card).toContainText("从侧栏保存");
 	await page.reload();
+	await existingHighlight(page);
+	// SilverBullet may restore the sidebar on reload, leaving no preview margin.
+	const close = page.getByRole("button", { name: "Close", exact: true });
+	if (await close.isVisible()) await close.click();
 	await expect(page.locator(".dc-margin-card")).toContainText("从侧栏保存");
 	const [updated] = parseComments(await readFile(path, "utf8"));
 	expect(updated).toMatchObject({
@@ -242,6 +262,52 @@ test("edits and cancels from both comment views without changing the anchor or m
 		thread: [{ ...original!.thread[0], text: "从侧栏保存" }],
 	});
 	await existingHighlight(page);
+});
+
+test("replies and edits one message in place, preserving its neighbours", async ({ page }) => {
+	await openNote(page, "Replies");
+	await page.locator(".dc-margin-card").click();
+	const panel = popover(page);
+	const reply = panel.getByRole("textbox", { name: /Reply/ });
+	await reply.fill("好的");
+	await reply.press("Shift+Enter");
+	await reply.pressSequentially("OK");
+	await expect(reply).toHaveValue("好的\nOK");
+	await reply.press("Enter");
+	const entries = panel.locator(".dc-thread-entry");
+	await expect(entries).toHaveCount(2);
+	await entries.last().getByRole("button", { name: /Edit/ }).click();
+	const input = entries.last().getByRole("textbox");
+	await expect(input).toHaveValue("好的\nOK");
+	await expect(entries.first()).toContainText("来自 Obsidian");
+	await expect(reply).toBeHidden();
+	await input.fill("改好的回复");
+	await input.press("Enter");
+	await expect(entries.last()).toContainText("改好的回复");
+	await expect(reply).toBeVisible();
+	const path = join(fixtureRoot, "test-space", "Replies.md");
+	await expect.poll(async () => parseComments(await readFile(path, "utf8"))[0]?.thread.map((item) => item.text))
+		.toEqual(["来自 Obsidian", "改好的回复"]);
+});
+
+test("keeps a draft available when the underlying note changes during editing", async ({ page }) => {
+	await openNote(page, "Concurrent");
+	await page.locator(".dc-margin-card").click();
+	const panel = popover(page);
+	await panel.getByRole("button", { name: /Edit/ }).click();
+	const input = panel.getByRole("textbox", { name: /Comment text/ });
+	await input.fill("保留草稿");
+	await page.evaluate(() => {
+		const view = (window as any).client.editorView;
+		const from = view.state.doc.toString().indexOf("来自 Obsidian");
+		view.dispatch({ changes: { from, to: from + "来自 Obsidian".length, insert: "来自另一台设备" } });
+	});
+	await panel.getByRole("button", { name: /Save/ }).click();
+	await expect(panel.getByRole("alert")).toContainText("笔记已变动");
+	await expect(input).toHaveValue("保留草稿");
+	await input.press("Escape");
+	await expect(panel).toBeHidden();
+	await expect(page.locator(".dc-margin-card")).toContainText("来自另一台设备");
 });
 
 test.describe("mobile", () => {
@@ -259,6 +325,12 @@ test.describe("mobile", () => {
 		expect(box.x).toBeGreaterThanOrEqual(0);
 		expect(box.x + box.width).toBeLessThanOrEqual(390);
 		expect(box.y > position.y || box.y + box.height < position.y).toBe(true);
+		await popover(page).getByRole("button", { name: /Edit/ }).tap();
+		const field = popover(page).locator(".dc-edit-form");
+		await expect(field.getByRole("textbox")).toHaveValue("来自 Obsidian");
+		const editBox = (await field.boundingBox())!;
+		expect(editBox.x >= 0 && editBox.x + editBox.width <= 390).toBe(true);
+		await field.getByRole("button", { name: /Cancel/ }).tap();
 		await popover(page).getByRole("button", { name: /Close comment/ }).tap();
 		await expect(popover(page)).toBeHidden();
 	});

@@ -8,3 +8,5 @@ functions:
     path: "./comments.ts:createComment"
   editEntry:
     path: "./comments.ts:editCommentEntry"
+  reply:
+    path: "./comments.ts:replyToComment"

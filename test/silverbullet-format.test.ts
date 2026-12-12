@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createComment, findComment, listComments } from "../silverbullet/comments";
+import { createComment, findComment, listComments, replyToComment } from "../silverbullet/comments";
 import { applyChanges } from "../src/editor/edits";
 import { parseComments } from "../src/format/parse";
 
@@ -48,6 +48,26 @@ describe("SilverBullet Document Comments", () => {
 	it("rejects a changed selection and a blank submission", () => {
 		expect(createComment("abc", 0, 2, "ax", "note", "me")).toHaveProperty("error");
 		expect(createComment("abc", 0, 2, "ab", "  ", "me")).toHaveProperty("error");
+	});
+
+	it("appends one reply to the original thread without changing its anchor", () => {
+		const source = [
+			"原文 <!--c:abc123-->摘录<!--/c:abc123-->。",
+			'<!--co:abc123 by:me at:2026-12-11T17:17:37.832Z status:open quote:"摘录"',
+			"me (2026-12-11T17:17:37.832Z): 你好",
+			"-->",
+		].join("\n");
+		expect(replyToComment(source, "abc123", "  ", "me")).toHaveProperty("error");
+		expect(replyToComment(source, "missing", "abc", "me")).toHaveProperty("error");
+		const result = replyToComment(source, "abc123", " 好的\n第二行 ", " 清柏 ");
+		if (!result.changes) throw new Error(result.error);
+		const [updated] = listComments(applyChanges(source, result.changes));
+		const [original] = listComments(source);
+		expect(updated).toMatchObject({
+			...original,
+			thread: [...original!.thread, { author: "清柏", text: "好的\n第二行" }],
+		});
+		expect(Date.parse(updated!.thread[1]!.timestamp!)).toBeGreaterThan(0);
 	});
 
 	it("keeps existing blocks, including resolved threads, byte-for-byte", () => {
