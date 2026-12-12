@@ -290,6 +290,94 @@ test("replies and edits one message in place, preserving its neighbours", async 
 		.toEqual(["来自 Obsidian", "改好的回复"]);
 });
 
+test("saves a reply on blur exactly once and ignores blank or cancelled replies", async ({ page }) => {
+	await openNote(page, "Blur");
+	const path = join(fixtureRoot, "test-space", "Blur.md");
+	const messages = async () => parseComments(await readFile(path, "utf8"))[0]?.thread.map((item) => item.text);
+	const reply = margin(page).getByRole("textbox", { name: /Reply/ });
+	const outside = page.locator(".cm-line").filter({ hasText: "add a new comment" });
+	await expect(reply).toBeVisible();
+	await expect(margin(page).locator(".dc-reply-form button")).toHaveCount(0);
+	await reply.fill("   ");
+	await outside.click();
+	await expect(reply).toHaveValue("");
+	await reply.fill("不要保存");
+	await reply.press("Escape");
+	await expect(reply).toHaveValue("");
+	await reply.fill("自动保存\n第二行");
+	await outside.click();
+	await expect.poll(messages).toEqual(["来自 Obsidian", "自动保存\n第二行"]);
+	await expect(reply).toHaveValue("");
+	await reply.fill("键盘提交");
+	await reply.press("Enter");
+	await outside.click();
+	await expect.poll(messages).toEqual(["来自 Obsidian", "自动保存\n第二行", "键盘提交"]);
+	await page.reload();
+	await expect(margin(page).locator(".dc-thread-entry")).toHaveCount(3);
+});
+
+test("switching directly between cards saves both replies without losing focus", async ({ page }) => {
+	await page.setViewportSize({ width: 1540, height: 1200 });
+	await openNote(page, "Switch");
+	const first = margin(page).getByRole("textbox", { name: /Reply/ });
+	const second = margin(page, "near0").getByRole("textbox", { name: /Reply/ });
+	await first.fill("第一张卡片的回复");
+	await second.click();
+	await expect(margin(page)).toContainText("第一张卡片的回复");
+	await expect(second).toBeFocused();
+	await page.keyboard.insertText("第二张卡片的回复");
+	await second.press("Tab");
+	await expect(margin(page, "near0")).toContainText("第二张卡片的回复");
+	await expect.poll(async () => {
+		const source = await readFile(join(fixtureRoot, "test-space", "Switch.md"), "utf8");
+		return parseComments(source).slice(0, 2).map((item) => item.thread.at(-1)?.text);
+	}).toEqual(["第一张卡片的回复", "第二张卡片的回复"]);
+
+	// Blur twice in one browser task, before the first save can finish.
+	await page.evaluate(() => {
+		for (const id of ["abc123", "near0"]) {
+			const input = document.querySelector<HTMLTextAreaElement>(
+				`.dc-margin-card[data-comment-id="${id}"] .dc-reply-form textarea`,
+			)!;
+			input.focus();
+			input.value = "连续回复 " + id;
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+			input.blur();
+		}
+	});
+	await expect.poll(async () => {
+		const source = await readFile(join(fixtureRoot, "test-space", "Switch.md"), "utf8");
+		return parseComments(source).slice(0, 2).map((item) => item.thread.slice(-2).map((entry) => entry.text));
+	}).toEqual([["第一张卡片的回复", "连续回复 abc123"], ["第二张卡片的回复", "连续回复 near0"]]);
+});
+
+test("does not submit an unfinished IME candidate or overwrite a changed thread", async ({ page }) => {
+	await openNote(page, "ReplyConflict");
+	const card = margin(page);
+	const reply = card.getByRole("textbox", { name: /Reply/ });
+	await reply.fill("pin");
+	await reply.dispatchEvent("compositionstart");
+	await reply.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+	await reply.blur();
+	await expect(reply).toHaveValue("pin");
+	await reply.evaluate((node: HTMLTextAreaElement) => {
+		node.value = "拼音";
+		node.dispatchEvent(new CompositionEvent("compositionend"));
+	});
+	await expect(card.locator(".dc-comment-text")).toHaveText(["来自 Obsidian", "拼音"]);
+	await reply.fill("暂存的回复");
+	await page.evaluate(() => {
+		const view = (window as any).client.editorView;
+		const from = view.state.doc.toString().indexOf("来自 Obsidian");
+		view.dispatch({ changes: { from, to: from + "来自 Obsidian".length, insert: "其他设备的更新" } });
+	});
+	await reply.blur();
+	await expect(card.getByRole("alert")).toContainText("笔记已变动");
+	await expect(reply).toHaveValue("暂存的回复");
+	await reply.press("Escape");
+	await expect(card.locator(".dc-comment-text")).toHaveText(["其他设备的更新", "拼音"]);
+});
+
 test("keeps a draft available when the underlying note changes during editing", async ({ page }) => {
 	await openNote(page, "Concurrent");
 	const panel = margin(page);
@@ -343,6 +431,21 @@ test("shows every entry before interaction and packs adjacent threads without cl
 
 test.describe("mobile", () => {
 	test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+	test("closing the popover commits a typed reply", async ({ page }) => {
+		await openNote(page, "PhoneReply");
+		await existingHighlight(page);
+		const point = await highlightPoint(page, "旧批注原文");
+		await page.touchscreen.tap(point.x, point.y);
+		const panel = popover(page);
+		await panel.getByRole("textbox", { name: /Reply/ }).fill("手机离开时保存");
+		await panel.getByRole("button", { name: /Close comment/ }).tap();
+		await expect(panel).toBeHidden();
+		await expect.poll(async () => {
+			const source = await readFile(join(fixtureRoot, "test-space", "PhoneReply.md"), "utf8");
+			return parseComments(source)[0]?.thread.map((message) => message.text);
+		}).toEqual(["来自 Obsidian", "手机离开时保存"]);
+	});
 
 	test("tapping highlighted text opens the matching comment on a phone", async ({ page }) => {
 		await openNote(page, "Mobile");

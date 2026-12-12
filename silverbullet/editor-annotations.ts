@@ -148,9 +148,17 @@ function arrangeCards(layer: HTMLElement, anchors: { card: HTMLElement; top: num
 	layer.toggleAttribute("data-scrollable", offset > 0);
 }
 
+// A reply to a different passage can move this one without changing its content.
+function sameThread(before: Comment, after: Comment | undefined) {
+	return before === after || (!!after && before.id === after.id && before.quote === after.quote &&
+		before.status === after.status && before.author === after.author && before.createdAt === after.createdAt &&
+		JSON.stringify(before.thread) === JSON.stringify(after.thread));
+}
+
 function marginCards(view: EditorView, layer: HTMLElement, save: Save, schedule: () => void) {
-	const cards = new Map<string, { card: HTMLElement; comment: Comment; page: string; writable: boolean }>();
+	const cards = new Map<string, { card: HTMLElement; comment: Comment; snapshot: Snapshot; writable: boolean }>();
 	const resize = new ResizeObserver(schedule);
+	let pending = Promise.resolve();
 	function remove(id: string) {
 		const entry = cards.get(id);
 		if (!entry) return;
@@ -168,10 +176,26 @@ function marginCards(view: EditorView, layer: HTMLElement, save: Save, schedule:
 			remove(comment.id);
 			schedule();
 		};
-		card.append(thread(comment, { page, source }, writable ? save : undefined, refresh));
+		const snapshot = { page, source };
+		// Tabbing through several reply fields can start a second save before the
+		// first dispatch finishes. Only reuse the latest text for an unchanged thread.
+		const saveCard: Save = (form, draft, value) => {
+			if (draft.mode !== "reply") return save(form, draft, value);
+			const task = pending.then(() => {
+				const current = view.state.doc.toString();
+				if (!draft.applied && draft.source !== current &&
+					sameThread(comment, listComments(current).find((item) => item.id === comment.id))) {
+					draft.source = current;
+				}
+				return save(form, draft, value);
+			});
+			pending = task.then(() => {}, () => {});
+			return task;
+		};
+		card.append(thread(comment, snapshot, writable ? saveCard : undefined, refresh));
 		layer.append(card);
 		resize.observe(card);
-		cards.set(comment.id, { card, comment, page, writable });
+		cards.set(comment.id, { card, comment, snapshot, writable });
 		return card;
 	}
 	return {
@@ -195,14 +219,21 @@ function marginCards(view: EditorView, layer: HTMLElement, save: Save, schedule:
 				anchors.sort((a, b) => a.top - b.top);
 			}
 			const wanted = new Map(anchors.map(({ comment }) => [comment.id, comment]));
+			let source: string | undefined;
 			for (const [id, entry] of cards) {
 				// Keep an in-progress draft through scroll and same-page updates.
 				// Its captured snapshot still has to match before it can be saved.
-				if (page === entry.page && entry.card.querySelector(draftSelector)) {
+				const next = wanted.get(id);
+				if (page === entry.snapshot.page && entry.card.querySelector(draftSelector)) {
 					entry.card.hidden = !wanted.has(id);
-				} else if (page !== entry.page || wanted.get(id) !== entry.comment || writable !== entry.writable) {
+				} else if (page !== entry.snapshot.page || !sameThread(entry.comment, next) || writable !== entry.writable) {
 					remove(id);
 				} else {
+					// Keep focus in the input that the user just moved into.
+					if (next && next !== entry.comment) {
+						entry.comment = next;
+						entry.snapshot.source = source ??= view.state.doc.toString();
+					}
 					entry.card.hidden = false;
 				}
 			}
@@ -212,7 +243,6 @@ function marginCards(view: EditorView, layer: HTMLElement, save: Save, schedule:
 			layer.style.top = String(bounds.top + marginGap - origin.top) + "px";
 			layer.style.width = width + "px";
 			layer.style.height = height + "px";
-			let source: string | undefined;
 			const rows = anchors.map(({ comment, top }) => {
 				const existing = cards.get(comment.id);
 				return { top, card: existing?.card ?? create(comment, page, writable, source ??= view.state.doc.toString()) };
@@ -324,7 +354,7 @@ function attach(view: EditorView, schedule: () => void, save: Save) {
 		if (restoreFocus && !narrow.matches) view.focus();
 	}
 	function refreshThread() {
-		const id = selected?.id;
+		const id = panel.contains(document.activeElement) && document.activeElement !== dismiss ? selected?.id : undefined;
 		closePopover();
 		schedule();
 		if (id) requestAnimationFrame(() => {
@@ -388,7 +418,14 @@ function attach(view: EditorView, schedule: () => void, save: Save) {
 		focus();
 		return true;
 	}
-	dismiss.addEventListener("click", () => closePopover(true), { signal });
+	dismiss.addEventListener("click", () => {
+		// A blur save may still need the form for its final page check.
+		if (composing()) {
+			panel.querySelector("textarea")?.blur();
+			return;
+		}
+		closePopover(true);
+	}, { signal });
 	document.addEventListener("pointerdown", (event) => {
 		const target = event.target;
 		if (!panel.hidden && !composing() && target instanceof Node && !panel.contains(target) && !layer.contains(target)) closePopover();

@@ -38,7 +38,9 @@ const note = [
 	"An ordinary inline <!-- regular HTML comment --> remains visible.",
 	"",
 ].join("\n");
-const pages = ["Desktop.md", "Mobile.md", "Editing.md", "Replies.md", "Concurrent.md"];
+const pages = [
+	"Desktop.md", "Mobile.md", "Editing.md", "Replies.md", "Concurrent.md", "PhoneReply.md", "Blur.md", "ReplyConflict.md",
+];
 await Promise.all(pages.map((name) => writeFile(join(space, name), note)));
 await writeFile(join(space, "index.md"), "# Test space\n");
 
@@ -66,3 +68,4 @@ const dense = [
 	].join("\n")),
 ].join("\n");
 await writeFile(join(space, "Dense.md"), dense);
+await writeFile(join(space, "Switch.md"), dense);

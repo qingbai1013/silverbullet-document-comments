@@ -15,7 +15,8 @@ mobile keyboard bar. Open **本页备注 / Page comments** from the top bar to r
 threads and jump to their passages. On wide screens the margin shows each full
 thread beside its passage. Click a highlight to focus the matching card. On
 narrow screens tap the highlight to open it. Use the pencil to edit an entry
-in place or reply at the bottom of a card.
+in place or reply at the bottom of a card. A nonempty reply is saved when
+you leave its input field.
 Enter saves, Shift+Enter adds a line, and Escape cancels.
 
 Set your author name in your Space Lua configuration:
@@ -360,7 +361,7 @@ if not ok then js.log("Document Comments visuals:", reason) end
   background: color-mix(in srgb, currentColor 15%, transparent);
 }
 
-.dc-edit-actions button:is(.dc-save, .dc-send):hover {
+.dc-edit-actions button.dc-save:hover {
   background: #8054cb;
   color: white;
 }

@@ -9,13 +9,16 @@ type Target =
 	| { mode: "create"; selection: Selection }
 	| { mode: "reply"; id: string }
 	| { mode: "edit"; id: string; index: number; text: string };
-export type Save = (form: HTMLFormElement, draft: Snapshot & Target, value: string) => Promise<string | undefined>;
+export type Save = (
+	form: HTMLFormElement,
+	draft: Snapshot & Target & { applied?: string },
+	value: string,
+) => Promise<string | undefined>;
 
 const icons = {
 	edit: "M15 5l4 4M4 20l4-1L21 6a2.83 2.83 0 0 0-4-4L4 15l-1 5z",
 	cancel: "M6 6l12 12M6 18L18 6",
 	save: "M5 12l4 4L19 6",
-	send: "M12 20V4M5 11l7-7 7 7",
 };
 
 function button(icon: keyof typeof icons, label: string) {
@@ -48,14 +51,48 @@ export function composer(snapshot: Snapshot, target: Target, save: Save, onCance
 	const feedback = document.createElement("div");
 	feedback.className = "dc-edit-error";
 	feedback.setAttribute("role", "alert");
-	const actions = document.createElement("div");
-	actions.className = "dc-edit-actions";
-	const cancel = button("cancel", "取消 / Cancel");
-	const submit = reply ? button("send", "发送 / Send") : button("save", "保存 / Save");
-	submit.type = "submit";
-	if (!reply) actions.append(cancel);
-	actions.append(submit);
-	form.append(input, feedback, actions);
+	form.append(input, feedback);
+	let composing = false;
+	let finished = false;
+
+	function cancel() {
+		if (finished || input.readOnly) return;
+		// Removing the focused card can itself fire blur.
+		finished = true;
+		onCancel();
+	}
+	if (reply) {
+		function saveOnLeave() {
+			if (composing || finished || input.readOnly || !form.isConnected || form.closest("[hidden]")) return;
+			if (!input.value.trim()) {
+				input.value = "";
+				form.removeAttribute("data-dirty");
+				feedback.textContent = "";
+				return;
+			}
+			form.requestSubmit();
+		}
+		input.addEventListener("compositionstart", () => {
+			composing = true;
+		});
+		input.addEventListener("compositionend", () => {
+			composing = false;
+			// Some input methods commit the candidate after the blur event.
+			queueMicrotask(() => {
+				if (document.activeElement !== input) saveOnLeave();
+			});
+		});
+		input.addEventListener("blur", saveOnLeave);
+	} else {
+		const actions = document.createElement("div");
+		actions.className = "dc-edit-actions";
+		const discard = button("cancel", "取消 / Cancel");
+		discard.addEventListener("click", cancel);
+		const submit = button("save", "保存 / Save");
+		submit.type = "submit";
+		actions.append(discard, submit);
+		form.append(actions);
+	}
 
 	function focus() {
 		input.focus({ preventScroll: true });
@@ -65,13 +102,12 @@ export function composer(snapshot: Snapshot, target: Target, save: Save, onCance
 		feedback.textContent = "";
 		form.toggleAttribute("data-dirty", input.value !== (target.mode === "edit" ? target.text : ""));
 	});
-	cancel.addEventListener("click", onCancel);
 	form.addEventListener("keydown", (event) => {
 		event.stopPropagation();
-		if (isImeComposing(event)) return;
+		if (composing || isImeComposing(event)) return;
 		if (event.key === "Escape") {
 			event.preventDefault();
-			if (!submit.disabled) onCancel();
+			cancel();
 		} else if (event.target === input && event.key === "Enter" && !event.shiftKey) {
 			event.preventDefault();
 			form.requestSubmit();
@@ -79,26 +115,30 @@ export function composer(snapshot: Snapshot, target: Target, save: Save, onCance
 	});
 	form.addEventListener("submit", async (event) => {
 		event.preventDefault();
-		if (submit.disabled || !form.isConnected) return;
+		if (finished || composing || input.readOnly || !form.isConnected) return;
 		if (!input.value.trim()) {
-			feedback.textContent = reply ? "回复不能为空" : "备注不能为空";
+			if (reply) return;
+			feedback.textContent = "备注不能为空";
 			focus();
 			return;
 		}
 		feedback.textContent = "";
-		submit.disabled = cancel.disabled = input.readOnly = true;
+		input.readOnly = true;
+		for (const action of form.querySelectorAll("button")) action.disabled = true;
 		let error;
 		try {
 			error = await save(form, draft, input.value.trim());
 		} catch {
 			error = "保存失败，请重试。 / Save failed. Try again.";
 		}
-		submit.disabled = cancel.disabled = input.readOnly = false;
+		input.readOnly = false;
+		for (const action of form.querySelectorAll("button")) action.disabled = false;
 		if (!form.isConnected) return;
 		if (error) {
 			feedback.textContent = error;
-			focus();
+			if (!reply) focus();
 		} else {
+			finished = true;
 			onSaved();
 		}
 	});
