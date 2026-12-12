@@ -144,23 +144,25 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 		"pointerdown",
 		(event) => {
 			const target = event.target instanceof Element ? event.target : null;
+			const touch = event.pointerType === "touch";
 			if (
 				!CSS.highlights ||
+				target?.closest("a, button, input, [contenteditable=false]")
+			) return;
+			if (!touch && (
 				!event.isPrimary ||
 				event.button !== 0 ||
 				event.altKey ||
 				event.ctrlKey ||
 				event.metaKey ||
-				event.shiftKey ||
-				target?.closest("a, button, input, [contenteditable=false]")
-			)
-				return;
+				event.shiftKey
+			)) return;
 			down = {
 				id: event.pointerId,
 				x: event.clientX,
 				y: event.clientY,
 				time: performance.now(),
-				touch: event.pointerType === "touch",
+				touch,
 			};
 		},
 		{ signal, passive: true },
@@ -180,9 +182,14 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 			if (!start || start.id !== event.pointerId || performance.now() - start.time > 450) return;
 			const { clientX: x, clientY: y } = event;
 			if (Math.hypot(x - start.x, y - start.y) > 10) return;
-			const hit = visible.find(({ rects }) =>
+			const rectHit = visible.find(({ rects }) =>
 				rects.some((rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom),
-			);
+			)?.comment;
+			// A touch can resize the viewport before the next highlight redraw.
+			const position = rectHit ? null : view.posAtCoords({ x, y }, false);
+			const hit = rectHit ?? (position === null ? undefined : visible.find(({ comment }) =>
+				comment.range && position >= comment.range.from && position < comment.range.to,
+			)?.comment);
 			if (!hit) return;
 			const sourceAtPress = view.state.doc;
 			// Let CodeMirror finish the click or tap before checking for a selection.
@@ -195,7 +202,7 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 				)
 					return;
 				if (start.touch) view.contentDOM.blur();
-				open(hit.comment.id);
+				open(hit.id);
 			});
 		},
 		{ signal, passive: true },
