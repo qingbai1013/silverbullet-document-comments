@@ -4,7 +4,7 @@ This fork adapts [Kyle McDonald's Document Comments](https://github.com/kylemcd/
 
 - Select a passage and use **添加备注 / Add comment** in the desktop selection toolbar or mobile keyboard bar.
 - Open **本页备注 / Page comments** from the top bar. The right panel shows the existing threads and can jump to the text. Narrow screens show SilverBullet's drawer.
-- Anchored passages stay highlighted in supported browsers. Wide editors display a clickable margin card beside the passage. On a phone, tap the highlight to open its thread. **Jump to text** is also available from every anchored card in the notes panel.
+- Click or tap a highlight to read its thread in a card beside the passage, or above or below it on a narrow screen. Wide editors also show a clickable preview in the margin. **Jump to text** is available for anchored comments in the notes panel.
 - Existing comments are read with the upstream parser and new ones are written with the upstream edit generator.
 
 ## Build and install

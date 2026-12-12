@@ -17,6 +17,7 @@ const resolvedHighlight = "sb-document-comments-resolved";
 const documentCommentAnchor = /^<!--\/?c:[A-Za-z0-9]+-->$/;
 const marginGap = 12;
 const cardHeight = 68;
+const minimumMargin = 168;
 const narrow = matchMedia("(max-width: 600px), (pointer: coarse)");
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 let uninstall: (() => void) | undefined;
@@ -96,33 +97,47 @@ function paintHighlights(view: EditorView, comments: Comment[]) {
 	return visible;
 }
 
+function commentMetadata(comment: Comment, entry = comment.thread[0]) {
+	const time = Date.parse(entry?.timestamp || comment.createdAt);
+	return [entry?.author || comment.author, Number.isFinite(time) && dateFormat.format(time)].filter(Boolean).join(" · ");
+}
+
 function createCard(comment: Comment, onOpen: (id: string) => void) {
-	const first = comment.thread[0];
-	const time = Date.parse(first?.timestamp || comment.createdAt);
-	const who = first?.author || comment.author;
-	const meta = [who, Number.isFinite(time) && dateFormat.format(time)].filter(Boolean).join(" · ");
 	const button = document.createElement("button");
 	button.type = "button";
 	button.className = "dc-margin-card";
 	button.dataset.commentId = comment.id;
+	button.setAttribute("aria-haspopup", "dialog");
 	button.setAttribute("aria-label", `查看备注 / View comment: ${comment.quote}`);
 
 	const header = document.createElement("span");
 	header.className = "dc-comment-meta";
-	header.textContent = meta;
+	header.textContent = commentMetadata(comment);
 	const content = document.createElement("span");
 	content.className = "dc-margin-preview";
-	content.textContent = first?.text || "仅高亮 / Highlight";
+	content.textContent = comment.thread[0]?.text || "仅高亮 / Highlight";
 	button.append(header, content);
 	button.addEventListener("click", () => onOpen(comment.id));
 	return button;
 }
 
+function viewportBounds(view: EditorView) {
+	const scroller = view.scrollDOM;
+	const rect = scroller.getBoundingClientRect();
+	const viewport = window.visualViewport;
+	const left = Math.max(rect.left + scroller.clientLeft, viewport?.offsetLeft ?? 0);
+	const top = Math.max(rect.top + scroller.clientTop, viewport?.offsetTop ?? 0);
+	const right = Math.min(rect.left + scroller.clientLeft + scroller.clientWidth, (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth));
+	const bottom = Math.min(rect.top + scroller.clientTop + scroller.clientHeight, (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight));
+	return { left, top, right, bottom };
+}
+
 function drawCards(view: EditorView, layer: HTMLElement, visible: VisibleComment[], onOpen: (id: string) => void) {
-	const bounds = view.dom.getBoundingClientRect();
-	const column = view.contentDOM.getBoundingClientRect();
-	const width = Math.min(260, bounds.right - column.right - 2 * marginGap);
-	if (narrow.matches || width < 168) {
+	const origin = view.dom.getBoundingClientRect();
+	const bounds = viewportBounds(view);
+	const left = view.contentDOM.getBoundingClientRect().right + marginGap;
+	const width = Math.min(260, bounds.right - left - marginGap);
+	if (narrow.matches || width < minimumMargin) {
 		layer.replaceChildren();
 		return;
 	}
@@ -139,16 +154,16 @@ function drawCards(view: EditorView, layer: HTMLElement, visible: VisibleComment
 		}))
 		.filter((anchor) => anchor.first !== undefined)
 		.sort((a, b) => a.first!.top - b.first!.top);
-	const lastTop = bounds.height - cardHeight - 4;
-	let nextTop = 4;
+	const lastTop = bounds.bottom - cardHeight - 4;
+	let nextTop = bounds.top + 4;
 	for (const { comment, first } of anchors) {
-		const top = Math.max(nextTop, Math.min(first!.top - bounds.top, lastTop));
+		const top = Math.max(nextTop, Math.min(first!.top, lastTop));
 		if (top > lastTop) break;
 		const previous = cards.get(comment.id);
 		const button = previous ?? createCard(comment, onOpen);
-		button.style.top = `${top}px`;
+		button.style.top = String(top - origin.top) + "px";
 		button.style.width = `${width}px`;
-		button.style.left = `${column.right - bounds.left + marginGap}px`;
+		button.style.left = String(left - origin.left) + "px";
 		if (!previous) layer.append(button);
 		cards.delete(comment.id);
 		nextTop = top + cardHeight + 6;
@@ -156,18 +171,123 @@ function drawCards(view: EditorView, layer: HTMLElement, visible: VisibleComment
 	for (const button of cards.values()) button.remove();
 }
 
-function attach(view: EditorView, schedule: () => void, open: (id: string) => void) {
+function renderThread(container: HTMLElement, comment: Comment) {
+	const entries = comment.thread.map((entry) => {
+		const row = document.createElement("div");
+		row.className = "dc-thread-entry";
+		const meta = document.createElement("div");
+		meta.className = "dc-comment-meta";
+		meta.textContent = commentMetadata(comment, entry);
+		const text = document.createElement("div");
+		text.className = "dc-comment-text";
+		text.textContent = entry.text;
+		row.append(meta, text);
+		return row;
+	});
+	container.replaceChildren(...entries);
+	if (!entries.length) container.textContent = "仅高亮 / Highlight";
+	if (comment.status === "resolved") {
+		const status = document.createElement("small");
+		status.textContent = "已解决 / Resolved";
+		container.append(status);
+	}
+}
+
+function positionPopover(view: EditorView, panel: HTMLElement, rects: DOMRect[]) {
+	const bounds = viewportBounds(view);
+	const anchors = rects.filter((rect) => rect.bottom > bounds.top && rect.top < bounds.bottom);
+	const first = anchors[0];
+	const room = bounds.bottom - bounds.top - 2 * marginGap;
+	if (!first || room <= 0) return false;
+
+	const origin = view.dom.getBoundingClientRect();
+	const columnRight = view.contentDOM.getBoundingClientRect().right;
+	const margin = bounds.right - columnRight - 2 * marginGap;
+	const beside = !narrow.matches && margin >= minimumMargin;
+	const width = Math.min(300, beside ? margin : bounds.right - bounds.left - 2 * marginGap);
+	if (width <= 0) return false;
+
+	panel.style.width = String(width) + "px";
+	panel.style.maxHeight = String(room) + "px";
+	let left = columnRight + marginGap;
+	let top = first.top;
+	if (!beside) {
+		left = Math.max(bounds.left + marginGap, Math.min(first.left, bounds.right - width - marginGap));
+		const end = anchors[anchors.length - 1]!.bottom;
+		const below = bounds.bottom - end - 2 * marginGap;
+		const above = first.top - bounds.top - 2 * marginGap;
+		const placeBelow = below >= panel.offsetHeight || below >= above;
+		const available = placeBelow ? below : above;
+		// Keep the card scrollable when the passage itself fills the viewport.
+		panel.style.maxHeight = String(Math.min(room, Math.max(120, available))) + "px";
+		top = placeBelow ? end + marginGap : first.top - panel.offsetHeight - marginGap;
+	}
+	top = Math.max(bounds.top + marginGap, Math.min(top, bounds.bottom - panel.offsetHeight - marginGap));
+	panel.style.left = String(left - origin.left) + "px";
+	panel.style.top = String(top - origin.top) + "px";
+	return true;
+}
+
+function attach(view: EditorView, schedule: () => void) {
 	const listeners = new AbortController();
 	const { signal } = listeners;
 	const layer = document.createElement("div");
 	layer.className = "dc-margin-layer";
 	const markerStyle = document.createElement("style");
 	markerStyle.className = "dc-marker-style";
-	view.dom.append(layer, markerStyle);
+	const panel = document.createElement("section");
+	panel.className = "dc-comment-popover";
+	panel.setAttribute("role", "dialog");
+	panel.setAttribute("aria-label", "备注 / Comment");
+	panel.tabIndex = -1;
+	panel.hidden = true;
+	const body = document.createElement("div");
+	const dismiss = document.createElement("button");
+	dismiss.type = "button";
+	dismiss.className = "dc-popover-dismiss";
+	dismiss.setAttribute("aria-label", "关闭备注 / Close comment");
+	dismiss.textContent = "×";
+	panel.append(dismiss, body);
+	view.dom.append(layer, panel, markerStyle);
 	view.scrollDOM.addEventListener("scroll", schedule, { signal, passive: true });
+	window.visualViewport?.addEventListener("resize", schedule, { signal });
+	window.visualViewport?.addEventListener("scroll", schedule, { signal, passive: true });
 	narrow.addEventListener("change", schedule, { signal });
 
 	let visible: VisibleComment[] = [];
+	let selected: Comment | undefined;
+	let opener: HTMLElement | undefined;
+	function closePopover(restoreFocus = false) {
+		selected = undefined;
+		panel.hidden = true;
+		if (restoreFocus && opener?.isConnected) opener.focus({ preventScroll: true });
+		opener = undefined;
+	}
+	function openPopover(id: string) {
+		const match = visible.find(({ comment }) => comment.id === id);
+		if (!match) return;
+		const focus = document.activeElement;
+		opener = focus instanceof HTMLElement && layer.contains(focus) ? focus : undefined;
+		selected = match.comment;
+		renderThread(body, selected);
+		panel.hidden = false;
+		if (!positionPopover(view, panel, match.rects)) {
+			closePopover();
+			return;
+		}
+		panel.focus({ preventScroll: true });
+	}
+	dismiss.addEventListener("click", () => closePopover(true), { signal });
+	document.addEventListener("pointerdown", (event) => {
+		const target = event.target;
+		if (selected && target instanceof Node && !panel.contains(target) && !layer.contains(target)) closePopover();
+	}, { signal, capture: true });
+	panel.addEventListener("keydown", (event) => {
+		if (event.key === "Escape") {
+			event.preventDefault();
+			closePopover(true);
+		}
+	}, { signal });
 	let down: { id: number; x: number; y: number; time: number; touch: boolean } | undefined;
 	view.contentDOM.addEventListener(
 		"pointerdown",
@@ -231,7 +351,7 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 				)
 					return;
 				if (start.touch) view.contentDOM.blur();
-				open(hit.id);
+				openPopover(hit.id);
 			});
 		},
 		{ signal, passive: true },
@@ -249,15 +369,21 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 				source = view.state.doc;
 				comments = listComments(source.toString());
 				layer.replaceChildren();
+				closePopover();
 			}
 			styleAnchorMarkers(view, markerStyle);
 			visible = paintHighlights(view, comments);
-			drawCards(view, layer, visible, open);
+			drawCards(view, layer, visible, openPopover);
+			if (selected) {
+				const match = visible.find(({ comment }) => comment === selected);
+				if (!match || !positionPopover(view, panel, match.rects)) closePopover();
+			}
 		},
 		close() {
 			listeners.abort();
 			resize.disconnect();
 			layer.remove();
+			panel.remove();
 			markerStyle.remove();
 			CSS.highlights?.delete(openHighlight);
 			CSS.highlights?.delete(resolvedHighlight);
@@ -265,7 +391,7 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 	};
 }
 
-export function install(open: (id: string) => void) {
+export function install() {
 	uninstall?.();
 	const workspace = document.getElementById("sb-root");
 	if (!workspace) return;
@@ -283,7 +409,7 @@ export function install(open: (id: string) => void) {
 			}
 			if (view !== attached?.view) {
 				attached?.close();
-				attached = attach(view, schedule, open);
+				attached = attach(view, schedule);
 			}
 			attached.draw();
 		});
