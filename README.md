@@ -16,6 +16,29 @@ Use Node.js 24 and run `npm ci`, then `npm run build:silverbullet`. This uses th
 
 The browser test workflow starts SilverBullet 3.0.1 with disposable notes. It checks desktop and mobile-width editing, Markdown on disk and reading the saved comment after reload. `npm test` runs the upstream format tests and SilverBullet compatibility cases.
 
+<a name="support"></a>
+<details>
+<summary><strong>☕ 请我喝杯咖啡 · Buy me a coffee</strong></summary>
+
+重读一篇文章时，我最喜欢的事，就是在某句话旁边遇见上次读到这里的自己。
+
+这也是我把 Document Comments 带到 SilverBullet 的初衷。希望你在 Obsidian 里随手写下的想法，换到 SilverBullet 也能在原文旁接着写。
+
+如果这些页边批注让你读书、做笔记更顺手，欢迎请我喝杯咖啡，支持 **SilverBullet 版**的维护和改进。给项目点一颗 ⭐、提个建议，或是聊聊你怎么用它，我也会很开心。祝阅读愉快！
+
+One of my favorite things about rereading an article is finding a note in the margin and remembering who I was when I wrote it.
+
+That’s why I brought Document Comments to SilverBullet. I wanted to pick up a thought I’d jotted down in Obsidian, right beside the passage that sparked it.
+
+If you enjoy using the plugin, you can buy me a coffee to support the **SilverBullet port**. A star, a suggestion, or a story about how you use it is just as welcome. Happy reading!
+
+<p align="center">
+  <a href="docs/support/wechat-pay.png"><img src="docs/support/wechat-pay.png" width="286" alt="微信支付收款码 · WeChat Pay QR code"></a>
+  <a href="docs/support/alipay.jpg"><img src="docs/support/alipay.jpg" width="251" alt="支付宝收款码 · Alipay QR code"></a>
+</p>
+
+</details>
+
 MIT licensed. The original Obsidian plugin and its documentation follow below. See [LICENSE](LICENSE).
 
 ---
