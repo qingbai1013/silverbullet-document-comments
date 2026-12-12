@@ -100,6 +100,26 @@ test("desktop opens a comment from its highlight without showing Markdown marker
 	await openNote(page, "Desktop");
 	await existingHighlight(page);
 	const text = page.locator(".cm-content");
+	const openingMarker = text.locator(".sb-comment").filter({ hasText: /^<!--c:abc123-->$/ });
+	const closingMarker = text.locator(".sb-comment").filter({ hasText: /^<!--\/c:abc123-->$/ });
+	await expect(openingMarker).toHaveCSS("display", "none");
+	await expect(closingMarker).toHaveCSS("display", "none");
+	await page.evaluate(() => {
+		const view = (window as any).client.editorView;
+		const position = view.state.doc.toString().indexOf("<!--c:abc123-->");
+		view.focus();
+		view.dispatch({ selection: { anchor: position } });
+	});
+	await expect(openingMarker).toHaveCSS("display", "none");
+	await expect(closingMarker).toHaveCSS("display", "none");
+	const indent = await openingMarker.evaluate((marker) =>
+		getComputedStyle(marker.closest(".cm-line")!).getPropertyValue("--sb-inline-comment-indent").trim(),
+	);
+	expect(indent).toBe("0px");
+	const threadWidgets = text.locator(".sb-lua-wrapper:has(.dc-hidden-markup)");
+	await expect(threadWidgets.first()).toHaveCSS("display", "none");
+	await expect(text.locator(".sb-lua-wrapper:has(.dc-hidden-markup):visible")).toHaveCount(0);
+	await expect(text.locator(".sb-comment").filter({ hasText: "regular HTML comment" })).toBeVisible();
 	await expect(text).not.toContainText("<!--c:", { useInnerText: true });
 	await expect(text).not.toContainText("<!--/c:", { useInnerText: true });
 	await expect(text.getByRole("button", { name: "查看备注 / View comments", exact: true })).toHaveCount(0);

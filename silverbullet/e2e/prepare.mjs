@@ -35,6 +35,7 @@ const note = [
 	"-->",
 	"",
 	"Select this text to add a new comment.",
+	"An ordinary inline <!-- regular HTML comment --> remains visible.",
 	"",
 ].join("\n");
 await Promise.all(["Desktop.md", "Mobile.md"].map((name) => writeFile(join(space, name), note)));

@@ -28,12 +28,39 @@ function activeEditor() {
 	return client?.contentManager?.isDocumentEditor() ? undefined : client?.editorView;
 }
 
-function hideAnchorMarkers(view: EditorView) {
-	// SilverBullet renders inline HTML comments as sb-comment spans. Only
-	// hide this plug's delimiters, without replacing text in the editor DOM.
-	for (const marker of view.contentDOM.querySelectorAll(".sb-comment")) {
-		marker.classList.toggle("dc-anchor-marker", documentCommentAnchor.test(marker.textContent ?? ""));
+function editorSelector(content: HTMLElement, element: Element) {
+	const parts: string[] = [];
+	for (let child = element; child !== content; child = child.parentElement!) {
+		const index = Array.from(child.parentElement!.children).indexOf(child);
+		parts.unshift(":nth-child(" + (index + 1) + ")");
 	}
+	return ["#sb-main .cm-editor:has(> .dc-marker-style) .cm-content", ...parts].join(" > ");
+}
+
+function styleAnchorMarkers(view: EditorView, style: HTMLStyleElement) {
+	const content = view.contentDOM;
+	const anchors: string[] = [];
+	const lines = new Set<Element>();
+	// CodeMirror can restore attributes on its own nodes. Apply CSS from
+	// outside its content DOM, using the current positions of matching spans.
+	for (const marker of content.querySelectorAll(".sb-comment")) {
+		if (!documentCommentAnchor.test(marker.textContent ?? "")) continue;
+		anchors.push(editorSelector(content, marker) + ".sb-comment");
+		const line = marker.closest(".cm-line.sb-line-comment");
+		if (line) lines.add(line);
+	}
+	const lineSelectors = [...lines]
+		.filter((line) => Array.from(line.querySelectorAll(".sb-comment")).every(
+			(marker) => documentCommentAnchor.test(marker.textContent ?? ""),
+		))
+		.map((line) => editorSelector(content, line) + ".sb-line-comment");
+	const rules: string[] = [];
+	if (anchors.length) rules.push(anchors.join(",") + " { display: none; }");
+	if (lineSelectors.length) {
+		rules.push(lineSelectors.join(",") + " { --sb-inline-comment-indent: 0px; background-color: transparent; }");
+	}
+	const css = rules.join("\n");
+	if (style.textContent !== css) style.textContent = css;
 }
 
 function paintHighlights(view: EditorView, comments: Comment[]) {
@@ -134,7 +161,9 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 	const { signal } = listeners;
 	const layer = document.createElement("div");
 	layer.className = "dc-margin-layer";
-	view.dom.append(layer);
+	const markerStyle = document.createElement("style");
+	markerStyle.className = "dc-marker-style";
+	view.dom.append(layer, markerStyle);
 	view.scrollDOM.addEventListener("scroll", schedule, { signal, passive: true });
 	narrow.addEventListener("change", schedule, { signal });
 
@@ -221,7 +250,7 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 				comments = listComments(source.toString());
 				layer.replaceChildren();
 			}
-			hideAnchorMarkers(view);
+			styleAnchorMarkers(view, markerStyle);
 			visible = paintHighlights(view, comments);
 			drawCards(view, layer, visible, open);
 		},
@@ -229,9 +258,7 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 			listeners.abort();
 			resize.disconnect();
 			layer.remove();
-			for (const marker of view.contentDOM.querySelectorAll(".dc-anchor-marker")) {
-				marker.classList.remove("dc-anchor-marker");
-			}
+			markerStyle.remove();
 			CSS.highlights?.delete(openHighlight);
 			CSS.highlights?.delete(resolvedHighlight);
 		},

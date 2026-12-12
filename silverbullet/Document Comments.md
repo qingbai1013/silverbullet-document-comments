@@ -177,7 +177,7 @@ if not ok then js.log("Document Comments visuals:", reason) end
 
 ```space-style
 .dc-hidden-markup,
-.dc-anchor-marker {
+.sb-lua-wrapper:has(.dc-hidden-markup) {
   display: none;
 }
 
