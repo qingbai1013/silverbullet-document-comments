@@ -37,7 +37,11 @@ const result = spawnSync(process.execPath, [compiler, "--dist", output, "silverb
 if (result.error) throw result.error;
 if (result.status !== 0) process.exit(result.status ?? 1);
 
-await copyFile(join(root, "silverbullet", "Document Comments.md"), join(output, "Document Comments.md"));
+await Promise.all([
+	copyFile(join(root, "silverbullet", "Document Comments.md"), join(output, "Document Comments.md")),
+	copyFile(join(root, "LICENSE"), join(output, "LICENSE.txt")),
+	copyFile(join(root, "node_modules", "better-result", "LICENSE"), join(output, "LICENSE-better-result.txt")),
+]);
 
 await build({
 	entryPoints: [join(root, "silverbullet", "editor-annotations.ts")],

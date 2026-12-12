@@ -103,10 +103,11 @@ function drawCards(view: EditorView, layer: HTMLElement, visible: VisibleComment
 		}))
 		.filter((anchor) => anchor.first !== undefined)
 		.sort((a, b) => a.first!.top - b.first!.top);
+	const lastTop = bounds.height - cardHeight - 4;
 	let nextTop = 4;
 	for (const { comment, first } of anchors) {
-		const top = Math.max(nextTop, first!.top - bounds.top);
-		if (top + cardHeight > bounds.height) break;
+		const top = Math.max(nextTop, Math.min(first!.top - bounds.top, lastTop));
+		if (top > lastTop) break;
 		const previous = cards.get(comment.id);
 		const button = previous ?? createCard(comment, onOpen);
 		button.style.top = `${top}px`;

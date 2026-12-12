@@ -4,6 +4,8 @@ tags: meta/library
 files:
   - documentComments.plug.js
   - editor-annotations.js
+  - LICENSE.txt
+  - LICENSE-better-result.txt
 ---
 
 # Document Comments for SilverBullet

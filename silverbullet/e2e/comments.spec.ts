@@ -92,7 +92,13 @@ test("margin cards follow scrolling and clear when navigating to a different not
 	await expect(topCard).toBeVisible();
 	await expect(lowerCard).toHaveCount(0);
 
-	await page.locator(".cm-scroller").evaluate((element) => element.scrollTo(0, element.scrollHeight));
+	await page.evaluate(() => {
+		const view = (window as any).client.editorView;
+		const offset = view.state.doc.toString().indexOf("另一段原文");
+		view.dispatch({ selection: { anchor: offset }, scrollIntoView: true });
+	});
+	const lowerLine = page.locator(".cm-line").filter({ hasText: "另一段原文" }).first();
+	await lowerLine.evaluate((line) => line.scrollIntoView({ block: "center" }));
 	await expect(lowerCard).toBeVisible();
 	await expect(topCard).toHaveCount(0);
 	const alignment = await lowerCard.evaluate((card) => {
