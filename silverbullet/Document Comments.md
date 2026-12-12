@@ -12,7 +12,7 @@ files:
 
 Select text, then choose **添加备注 / Add comment** in the selection toolbar or
 mobile keyboard bar. Open **本页备注 / Page comments** from the top bar to read
-threads and jump to their passages. Click a margin card on wide screens or tap a highlighted passage on a phone to open its thread.
+threads and jump to their passages. Click or tap a highlighted passage to open its thread. On wide screens, you can also click its margin card.
 
 Set your author name in your Space Lua configuration:
 
@@ -149,6 +149,10 @@ actionButton.define {
   dropdown = false,
 }
 
+local function hiddenMarkup()
+  return widget.html(dom.span {})
+end
+
 -- Consume only Document Comments blocks. Ordinary SilverBullet comments keep their own renderer.
 syntax.define {
   name = "DocumentCommentThread",
@@ -158,14 +162,9 @@ syntax.define {
   startMarkerClass = "dc-thread-source",
   bodyClass = "dc-thread-source",
   endMarkerClass = "dc-thread-source",
-  renderWidget = function()
-    return widget.html(dom.button {
-      class = "dc-open-comments",
-      type = "button",
-      onclick = function() view.open(viewName, { focus = false }) end,
-      dom.text("查看备注 / View comments"),
-    })
-  end,
+  renderClass = "dc-hidden-markup",
+  renderWidget = hiddenMarkup,
+  renderHtml = function() return "" end,
 }
 
 -- Keep the reader and toolbar available even if the browser visual module cannot load.
@@ -177,6 +176,11 @@ if not ok then js.log("Document Comments visuals:", reason) end
 ```
 
 ```space-style
+.dc-hidden-markup,
+.dc-anchor-marker {
+  display: none;
+}
+
 .dc-thread-source {
   opacity: 0.68;
 }

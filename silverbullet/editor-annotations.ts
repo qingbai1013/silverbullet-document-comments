@@ -14,6 +14,7 @@ type VisibleComment = {
 
 const openHighlight = "sb-document-comments";
 const resolvedHighlight = "sb-document-comments-resolved";
+const documentCommentAnchor = /^<!--\/?c:[A-Za-z0-9]+-->$/;
 const marginGap = 12;
 const cardHeight = 68;
 const narrow = matchMedia("(max-width: 600px), (pointer: coarse)");
@@ -25,6 +26,14 @@ function activeEditor() {
 	// through CodeMirror's view API, without modifying the note or its content DOM.
 	const client = (window as Window & { client?: Client }).client;
 	return client?.contentManager?.isDocumentEditor() ? undefined : client?.editorView;
+}
+
+function hideAnchorMarkers(view: EditorView) {
+	// SilverBullet renders inline HTML comments as sb-comment spans. Only
+	// hide this plug's delimiters, without replacing text in the editor DOM.
+	for (const marker of view.contentDOM.querySelectorAll(".sb-comment")) {
+		marker.classList.toggle("dc-anchor-marker", documentCommentAnchor.test(marker.textContent ?? ""));
+	}
 }
 
 function paintHighlights(view: EditorView, comments: Comment[]) {
@@ -130,18 +139,29 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 	narrow.addEventListener("change", schedule, { signal });
 
 	let visible: VisibleComment[] = [];
-	let down: { id: number; x: number; y: number; time: number } | undefined;
+	let down: { id: number; x: number; y: number; time: number; touch: boolean } | undefined;
 	view.contentDOM.addEventListener(
 		"pointerdown",
 		(event) => {
 			const target = event.target instanceof Element ? event.target : null;
 			if (
 				!CSS.highlights ||
-				event.pointerType !== "touch" ||
+				!event.isPrimary ||
+				event.button !== 0 ||
+				event.altKey ||
+				event.ctrlKey ||
+				event.metaKey ||
+				event.shiftKey ||
 				target?.closest("a, button, input, [contenteditable=false]")
 			)
 				return;
-			down = { id: event.pointerId, x: event.clientX, y: event.clientY, time: performance.now() };
+			down = {
+				id: event.pointerId,
+				x: event.clientX,
+				y: event.clientY,
+				time: performance.now(),
+				touch: event.pointerType === "touch",
+			};
 		},
 		{ signal, passive: true },
 	);
@@ -164,17 +184,17 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 				rects.some((rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom),
 			);
 			if (!hit) return;
-			const sourceAtTap = view.state.doc;
-			// Wait for CodeMirror to apply the tap. A text selection must remain editable.
+			const sourceAtPress = view.state.doc;
+			// Let CodeMirror finish the click or tap before checking for a selection.
 			requestAnimationFrame(() => {
 				if (
 					signal.aborted ||
 					activeEditor() !== view ||
-					view.state.doc !== sourceAtTap ||
+					view.state.doc !== sourceAtPress ||
 					!view.state.selection.main.empty
 				)
 					return;
-				view.contentDOM.blur();
+				if (start.touch) view.contentDOM.blur();
 				open(hit.comment.id);
 			});
 		},
@@ -194,6 +214,7 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 				comments = listComments(source.toString());
 				layer.replaceChildren();
 			}
+			hideAnchorMarkers(view);
 			visible = paintHighlights(view, comments);
 			drawCards(view, layer, visible, open);
 		},
@@ -201,6 +222,9 @@ function attach(view: EditorView, schedule: () => void, open: (id: string) => vo
 			listeners.abort();
 			resize.disconnect();
 			layer.remove();
+			for (const marker of view.contentDOM.querySelectorAll(".dc-anchor-marker")) {
+				marker.classList.remove("dc-anchor-marker");
+			}
 			CSS.highlights?.delete(openHighlight);
 			CSS.highlights?.delete(resolvedHighlight);
 		},

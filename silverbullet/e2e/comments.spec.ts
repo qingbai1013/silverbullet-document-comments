@@ -23,6 +23,17 @@ async function existingHighlight(page: Page) {
 		.toContain("旧批注原文");
 }
 
+async function highlightPoint(page: Page, quote: string) {
+	return page.evaluate((text) => {
+		const range = Array.from(CSS.highlights.get("sb-document-comments") ?? []).find(
+			(candidate): candidate is Range => candidate instanceof Range && candidate.toString() === text,
+		);
+		const rect = range?.getClientRects()[0];
+		if (!rect) throw new Error("The requested passage has no painted range");
+		return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+	}, quote);
+}
+
 async function selectText(page: Page) {
 	await page.evaluate((phrase) => {
 		const editor = (window as any).client.editorView;
@@ -85,6 +96,20 @@ test("desktop highlights existing text, opens its margin card and saves a new co
 	await verifySave(page, "Desktop");
 });
 
+test("desktop opens a comment from its highlight without showing Markdown markers or an inline button", async ({ page }) => {
+	await openNote(page, "Desktop");
+	await existingHighlight(page);
+	const text = page.locator(".cm-content");
+	await expect(text).not.toContainText("<!--c:", { useInnerText: true });
+	await expect(text).not.toContainText("<!--/c:", { useInnerText: true });
+	await expect(text.getByRole("button", { name: "查看备注 / View comments", exact: true })).toHaveCount(0);
+	const point = await highlightPoint(page, "旧批注原文");
+	await page.mouse.click(point.x, point.y);
+	await expect(page.locator(".dc-comment-card").first()).toContainText("来自 Obsidian");
+	const source = await page.evaluate(() => (window as any).client.editorView.state.doc.toString());
+	expect(parseComments(source).some((comment) => comment.quote === "旧批注原文")).toBe(true);
+});
+
 test("margin cards follow scrolling and clear when navigating to a different note", async ({ page }) => {
 	await openNote(page, "Scrolling");
 	const topCard = page.locator('.dc-margin-card[data-comment-id="abc123"]');
@@ -126,11 +151,7 @@ test.describe("mobile", () => {
 		await openNote(page, "Mobile");
 		await existingHighlight(page);
 		await expect(page.locator(".dc-margin-card")).toHaveCount(0);
-		const position = await page.evaluate(() => {
-			const [range] = Array.from(CSS.highlights.get("sb-document-comments") ?? []);
-			const [rect] = Array.from(range!.getClientRects());
-			return { x: rect!.left + rect!.width / 2, y: rect!.top + rect!.height / 2 };
-		});
+		const position = await highlightPoint(page, "旧批注原文");
 		await page.touchscreen.tap(position.x, position.y);
 		await expect(page.locator(".dc-comment-card").first()).toContainText("来自 Obsidian");
 	});
