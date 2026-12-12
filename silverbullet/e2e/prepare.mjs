@@ -69,3 +69,7 @@ const dense = [
 ].join("\n");
 await writeFile(join(space, "Dense.md"), dense);
 await writeFile(join(space, "Switch.md"), dense);
+const deletion = note.replace("\n-->", "\nreader: 第二条回复\nme: 第三条回复\n-->");
+for (const name of ["Delete", "DeleteConflict", "DeletePhone"]) {
+	await writeFile(join(space, name + ".md"), deletion);
+}

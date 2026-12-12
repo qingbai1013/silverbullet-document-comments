@@ -7,6 +7,7 @@ This fork adapts [Kyle McDonald's Document Comments](https://github.com/kylemcd/
 - Wide editors show full threads in the margin, including every reply. Edit or reply directly in the card. If the cards exceed the available height, scroll the margin or click a highlight to focus its thread. On narrow screens tap the highlight to open the card above or below the passage.
 - Replies save automatically when you leave the field. Blank replies are ignored. Press Enter to save immediately, Shift+Enter for a new line or Escape to cancel.
 - Hover over a message and use the pencil to edit it in place. On touch screens the pencil stays visible. The page panel uses the same editor. Use the checkmark to save an edit.
+- Use the trash icon beside an entry and confirm in the card to delete just that message, including the first one. Other replies stay in order with their original authors and timestamps. Deleting the last message also removes its highlight, leaving the original passage intact. Escape cancels the confirmation.
 - Existing comments are read with the upstream parser and new ones are written with the upstream edit generator.
 
 ## Build and install

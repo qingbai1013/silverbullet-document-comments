@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createComment, findComment, listComments, replyToComment } from "../silverbullet/comments";
+import { createComment, deleteCommentEntry, findComment, listComments, replyToComment } from "../silverbullet/comments";
 import { applyChanges } from "../src/editor/edits";
 import { parseComments } from "../src/format/parse";
 
@@ -84,5 +84,58 @@ describe("SilverBullet Document Comments", () => {
 		const updated = applyChanges(source, result.changes);
 		expect(updated.startsWith(existing + "\n\n")).toBe(true);
 		expect(listComments(updated).map((comment) => comment.status)).toEqual(["resolved", "open"]);
+	});
+
+	describe("single-message deletion", () => {
+		const other = "另一个<!--c:abc2-->段落<!--/c:abc2-->。\n<!--co:abc2 status:open\nme: 不动\n-->";
+		const source = [
+			"一段<!--c:abc-->原文<!--/c:abc-->。",
+			'<!--co:abc by:me at:2026-12-11T17:17:37.832Z status:open quote:"原文"',
+			"me (2026-12-11T17:17:37.832Z): 相同内容",
+			"reader (2026-12-11T17:18:37.832Z): 相同内容",
+			"author: 第三条",
+			"+👍 first",
+			"+@1 👀 second",
+			"+@2 🎉 third",
+			"-->",
+			"",
+			other,
+		].join("\n");
+
+		function remove(note: string, index: number, text: string) {
+			const result = deleteCommentEntry(note, "abc", index, text);
+			if (!result.changes) throw new Error(result.error);
+			return applyChanges(note, result.changes);
+		}
+
+		it("distinguishes identical entries and shifts reactions with the remaining replies", () => {
+			const original = parseComments(source)[0]!;
+			const next = remove(source, 0, "相同内容");
+			const kept = parseComments(next)[0]!;
+			expect(kept.thread).toEqual(original.thread.slice(1));
+			expect(kept.reactions).toEqual([
+				{ emoji: "👀", authors: ["second"] },
+				{ emoji: "🎉", authors: ["third"], entry: 1 },
+			]);
+			expect(findComment(next, "abc")).toEqual(findComment(source, "abc"));
+			expect(next.endsWith(other)).toBe(true);
+			const middle = remove(source, 1, "相同内容");
+			expect(parseComments(middle)[0]!.thread).toEqual([original.thread[0], original.thread[2]]);
+		});
+
+		it("cleans up only the last message's markers and keeps the unmodified passage", () => {
+			const first = remove(source, 2, "第三条");
+			const last = remove(first, 1, "相同内容");
+			expect(remove(last, 0, "相同内容")).toBe("一段原文。\n\n" + other);
+			expect(deleteCommentEntry(last + "\n" + last, "abc", 0, "相同内容")).toHaveProperty("error");
+		});
+
+		it("refuses stale text, unknown threads, and invalid indexes", () => {
+			expect(deleteCommentEntry(source, "abc", 0, "旧内容")).toHaveProperty("error");
+			expect(deleteCommentEntry(source, "unknown", 0, "相同内容")).toHaveProperty("error");
+			for (const index of [-1, 0.5, 3, NaN]) {
+				expect(deleteCommentEntry(source, "abc", index, "相同内容")).toHaveProperty("error");
+			}
+		});
 	});
 });

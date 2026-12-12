@@ -8,6 +8,7 @@ export type Selection = { from: number; to: number; text: string };
 type Target =
 	| { mode: "create"; selection: Selection }
 	| { mode: "reply"; id: string }
+	| { mode: "delete"; id: string; index: number }
 	| { mode: "edit"; id: string; index: number; text: string };
 export type Save = (
 	form: HTMLFormElement,
@@ -17,6 +18,7 @@ export type Save = (
 
 const icons = {
 	edit: "M15 5l4 4M4 20l4-1L21 6a2.83 2.83 0 0 0-4-4L4 15l-1 5z",
+	delete: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
 	cancel: "M6 6l12 12M6 18L18 6",
 	save: "M5 12l4 4L19 6",
 };
@@ -37,7 +39,13 @@ function button(icon: keyof typeof icons, label: string) {
 	return element;
 }
 
-export function composer(snapshot: Snapshot, target: Target, save: Save, onCancel: () => void, onSaved: () => void) {
+export function composer(
+	snapshot: Snapshot,
+	target: Exclude<Target, { mode: "delete" }>,
+	save: Save,
+	onCancel: () => void,
+	onSaved: () => void,
+) {
 	const draft = { ...snapshot, ...target };
 	const reply = target.mode === "reply";
 	const form = document.createElement("form");
@@ -145,6 +153,75 @@ export function composer(snapshot: Snapshot, target: Target, save: Save, onCance
 	return { form, focus };
 }
 
+function confirmDeletion(
+	trigger: HTMLButtonElement,
+	comment: Comment,
+	index: number,
+	snapshot: Snapshot,
+	save: Save,
+	refresh?: () => void,
+) {
+	const row = trigger.closest(".dc-thread-entry")!;
+	// Freeze the page and index at the moment the user picks this particular entry.
+	const draft = { ...snapshot, mode: "delete" as const, id: comment.id, index };
+	const form = document.createElement("form");
+	form.className = "dc-delete-form";
+	form.setAttribute("aria-label", "确认删除 / Confirm deletion");
+	const question = document.createElement("div");
+	question.textContent =
+		comment.thread.length === 1 && comment.range ? "删除最后一条并移除高亮？原文会保留。" : "只删除这条留言？";
+	const feedback = document.createElement("div");
+	feedback.className = "dc-edit-error";
+	feedback.setAttribute("role", "alert");
+	const actions = document.createElement("div");
+	actions.className = "dc-edit-actions";
+	const cancel = document.createElement("button");
+	cancel.type = "button";
+	cancel.textContent = "取消";
+	const confirm = document.createElement("button");
+	confirm.type = "submit";
+	confirm.textContent = "删除";
+	actions.append(cancel, confirm);
+	form.append(question, feedback, actions);
+	function dismiss() {
+		if (confirm.disabled) return;
+		form.remove();
+		trigger.focus({ preventScroll: true });
+	}
+	cancel.addEventListener("click", dismiss);
+	form.addEventListener("keydown", (event) => {
+		event.stopPropagation();
+		if (event.key === "Escape") {
+			event.preventDefault();
+			dismiss();
+		}
+	});
+	form.addEventListener("submit", async (event) => {
+		event.preventDefault();
+		if (confirm.disabled || !form.isConnected) return;
+		cancel.disabled = confirm.disabled = true;
+		feedback.textContent = "";
+		let error;
+		try {
+			error = await save(form, draft, comment.thread[index]!.text);
+		} catch {
+			error = "保存失败，请重试。 / Save failed. Try again.";
+		}
+		if (!form.isConnected) return;
+		if (error) {
+			feedback.textContent = error;
+			cancel.disabled = confirm.disabled = false;
+		} else {
+			// The page panel re-renders on edit. Margin cards and popovers
+			// have their own refresh callback.
+			refresh?.();
+		}
+	});
+	row.append(form);
+	cancel.focus({ preventScroll: true });
+	form.scrollIntoView({ block: "nearest" });
+}
+
 // Margin cards and popovers include a reply field. The page panel uses
 // the same entry editor without adding a composer to every index item.
 export function thread(comment: Comment, snapshot: Snapshot, save?: Save, refresh?: () => void) {
@@ -168,9 +245,16 @@ export function thread(comment: Comment, snapshot: Snapshot, save?: Save, refres
 		text.textContent = entry.text;
 		row.append(meta, text);
 		if (save) {
+			const actions = document.createElement("div");
+			actions.className = "dc-entry-actions";
 			const edit = button("edit", "编辑 / Edit");
+			const remove = button("delete", "删除这条留言 / Delete entry");
+			const busy = () => container.querySelector(".dc-edit-form, .dc-delete-form, .dc-reply-form[data-dirty]");
+			remove.addEventListener("click", () => {
+				if (!busy()) confirmDeletion(remove, comment, index, snapshot, save, refresh);
+			});
 			edit.addEventListener("click", () => {
-				if (container.querySelector(".dc-edit-form")) return;
+				if (busy()) return;
 				const restore = () => {
 					form.replaceWith(text);
 					edit.focus({ preventScroll: true });
@@ -185,7 +269,8 @@ export function thread(comment: Comment, snapshot: Snapshot, save?: Save, refres
 				text.replaceWith(form);
 				focus();
 			});
-			row.append(edit);
+			actions.append(edit, remove);
+			row.append(actions);
 		}
 		container.append(row);
 	}

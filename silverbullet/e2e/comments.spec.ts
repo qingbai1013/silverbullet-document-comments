@@ -290,6 +290,76 @@ test("replies and edits one message in place, preserving its neighbours", async 
 		.toEqual(["来自 Obsidian", "改好的回复"]);
 });
 
+test("deletes individual messages from the margin and sidebar, preserving the passage", async ({ page }) => {
+	await openNote(page, "Delete");
+	await existingHighlight(page);
+	const path = join(fixtureRoot, "test-space", "Delete.md");
+	const before = await readFile(path, "utf8");
+	const original = parseComments(before)[0]!;
+	const messages = async () => parseComments(await readFile(path, "utf8"))[0]?.thread;
+	const card = margin(page);
+	const rows = card.locator(".dc-thread-entry");
+	const second = rows.nth(1);
+	const trash = second.getByRole("button", { name: /Delete entry/ });
+	await second.hover();
+	await expect(trash).toBeVisible();
+	await trash.click();
+	const confirmation = second.locator(".dc-delete-form");
+	await expect(confirmation).toContainText("只删除这条留言");
+	await expect(second).toContainText("第二条回复");
+	await expect(confirmation.getByRole("button", { name: "取消" })).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(confirmation).toHaveCount(0);
+	await expect(trash).toBeFocused();
+	await trash.click();
+	await confirmation.getByRole("button", { name: "取消" }).click();
+	expect(await readFile(path, "utf8")).toBe(before);
+
+	await trash.click();
+	await confirmation.getByRole("button", { name: "删除", exact: true }).click();
+	await expect(rows).toHaveCount(2);
+	await expect.poll(messages).toEqual([original.thread[0], original.thread[2]]);
+	await existingHighlight(page);
+	await page.locator('[title^="本页备注"]').click();
+	const sidebar = page.locator(".dc-comment-card");
+	const first = sidebar.locator(".dc-thread-entry").first();
+	await first.getByRole("button", { name: /Delete entry/ }).click();
+	await first.getByRole("button", { name: "删除", exact: true }).click();
+	await expect(sidebar.locator(".dc-comment-text")).toHaveText(["第三条回复"]);
+	await expect.poll(messages).toEqual([original.thread[2]]);
+	await existingHighlight(page);
+	await page.reload();
+	await existingHighlight(page);
+	const close = page.getByRole("button", { name: "Close", exact: true });
+	if (await close.isVisible()) await close.click();
+	await expect(rows).toHaveCount(1);
+	await rows.getByRole("button", { name: /Delete entry/ }).click();
+	await expect(rows.locator(".dc-delete-form")).toContainText("原文会保留");
+	await rows.getByRole("button", { name: "删除", exact: true }).click();
+	await expect(card).toHaveCount(0);
+	const clean = before.replace("<!--c:abc123-->", "").replace("<!--/c:abc123-->", "")
+		.replace(/\n<!--co:abc123[\s\S]*?-->/, "");
+	await expect.poll(() => readFile(path, "utf8")).toBe(clean);
+	await page.reload();
+	await expect(page.locator(".cm-content")).toContainText("Obsidian 旧批注原文 is here.");
+	await expect(card).toHaveCount(0);
+});
+
+test("a sync update during confirmation cannot delete a different entry", async ({ page }) => {
+	await openNote(page, "DeleteConflict");
+	const card = margin(page);
+	await card.getByRole("button", { name: /Delete entry/ }).nth(1).click();
+	await page.evaluate(() => {
+		const view = (window as any).client.editorView;
+		const from = view.state.doc.toString().indexOf("reader: 第二条回复");
+		view.dispatch({ changes: { from, insert: "reader: 新同步的回复\n" } });
+	});
+	await card.getByRole("button", { name: "删除", exact: true }).click();
+	await expect(card.getByRole("alert")).toContainText("未删除");
+	await card.getByRole("button", { name: "取消" }).click();
+	await expect(card.locator(".dc-comment-text")).toHaveText(["来自 Obsidian", "新同步的回复", "第二条回复", "第三条回复"]);
+});
+
 test("saves a reply on blur exactly once and ignores blank or cancelled replies", async ({ page }) => {
 	await openNote(page, "Blur");
 	const path = join(fixtureRoot, "test-space", "Blur.md");
@@ -431,6 +501,21 @@ test("shows every entry before interaction and packs adjacent threads without cl
 
 test.describe("mobile", () => {
 	test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+	test("removing the first message on a phone keeps both replies and their highlight", async ({ page }) => {
+		await openNote(page, "DeletePhone");
+		await existingHighlight(page);
+		const point = await highlightPoint(page, "旧批注原文");
+		await page.touchscreen.tap(point.x, point.y);
+		const panel = popover(page);
+		await panel.getByRole("button", { name: /Delete entry/ }).first().tap();
+		await panel.getByRole("button", { name: "删除", exact: true }).tap();
+		await expect.poll(async () => {
+			const source = await readFile(join(fixtureRoot, "test-space", "DeletePhone.md"), "utf8");
+			return parseComments(source)[0]?.thread.map((message) => message.text);
+		}).toEqual(["第二条回复", "第三条回复"]);
+		await existingHighlight(page);
+	});
 
 	test("closing the popover commits a typed reply", async ({ page }) => {
 		await openNote(page, "PhoneReply");

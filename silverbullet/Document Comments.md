@@ -18,6 +18,9 @@ narrow screens tap the highlight to open it. Use the pencil to edit an entry
 in place or reply at the bottom of a card. A nonempty reply is saved when
 you leave its input field.
 Enter saves, Shift+Enter adds a line, and Escape cancels.
+Use the trash icon beside a message to delete just that entry. Confirm in
+the card or press Escape to cancel. Deleting the last message removes the
+highlight and leaves the original passage intact.
 
 Set your author name in your Space Lua configuration:
 
@@ -38,6 +41,9 @@ end
 -- All inline forms use the note and page captured when their card opened.
 local function saveDraft(form, draft, value)
   local changed = "笔记已变动，请保留输入并重新打开备注。 / The note changed. Keep your draft and reopen the comment."
+  if draft.mode == "delete" then
+    changed = "笔记已变动，未删除。请取消后重新选择。 / The note changed. Cancel and select the entry again."
+  end
   if not canEdit() or not unchanged(draft.page, draft.source) then return changed end
   local author = config.get("documentComments.author", "me")
   local result
@@ -50,6 +56,8 @@ local function saveDraft(form, draft, value)
       selection.from, selection.to, selection.text, value, author)
   elseif draft.mode == "reply" then
     result = system.invokeFunction("documentComments.reply", draft.source, draft.id, value, author)
+  elseif draft.mode == "delete" then
+    result = system.invokeFunction("documentComments.deleteEntry", draft.source, draft.id, draft.index, value)
   elseif draft.mode == "edit" and draft.text ~= value then
     result = system.invokeFunction("documentComments.editEntry", draft.source, draft.id, draft.index, value)
   end
@@ -242,7 +250,7 @@ if not ok then js.log("Document Comments visuals:", reason) end
   align-items: baseline;
   gap: 6px;
   min-height: 19px;
-  padding-inline-end: 24px;
+  padding-inline-end: 54px;
 }
 
 .dc-comment-meta time {
@@ -336,25 +344,68 @@ if not ok then js.log("Document Comments visuals:", reason) end
   fill: none;
 }
 
-.dc-thread button.dc-edit {
+.dc-entry-actions {
   position: absolute;
   top: -4px;
   inset-inline-end: 0;
+  display: flex;
+  gap: 2px;
+}
+
+.dc-thread .dc-entry-actions button {
   background: transparent;
   box-shadow: none;
   opacity: 0.75;
 }
 
-.dc-comment-popover:has(.dc-edit-form) .dc-popover-dismiss,
-.dc-thread:has(.dc-reply-form[data-dirty]) .dc-edit,
-.dc-thread:has(.dc-edit-form) :is(.dc-edit, .dc-reply-form) {
+.dc-comment-popover:has(.dc-edit-form, .dc-delete-form) .dc-popover-dismiss,
+.dc-thread:has(.dc-reply-form[data-dirty]) .dc-entry-actions,
+.dc-thread:has(.dc-edit-form, .dc-delete-form) :is(.dc-entry-actions, .dc-reply-form) {
   display: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .dc-thread-entry:not(:hover, :focus-within) button.dc-edit {
+  .dc-thread-entry:not(:hover, :focus-within) .dc-entry-actions {
     opacity: 0;
   }
+}
+
+.dc-delete-form {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, #df5656 40%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, #df5656 6%, transparent);
+}
+
+.dc-delete-form .dc-edit-actions {
+  margin-top: 6px;
+}
+
+.dc-delete-form button {
+  border: 0;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.dc-delete-form button[type="submit"] {
+  color: white;
+  background: #b4313c;
+}
+
+.dc-delete-form button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.dc-thread button.dc-delete:hover, .dc-thread button.dc-delete:focus-visible {
+  color: var(--tone-danger, #df5656);
+  opacity: 1;
 }
 
 .dc-thread button.dc-icon:hover, .dc-edit-actions button.dc-icon:hover {
@@ -440,11 +491,11 @@ if not ok then js.log("Document Comments visuals:", reason) end
 }
 
 .dc-comment-popover .dc-thread-entry:first-child .dc-comment-meta {
-  padding-inline-end: 46px;
+  padding-inline-end: 78px;
 }
 
-.dc-comment-popover .dc-thread-entry:first-child button.dc-edit {
-  inset-inline-end: 20px;
+.dc-comment-popover .dc-thread-entry:first-child .dc-entry-actions {
+  inset-inline-end: 22px;
 }
 
 .dc-popover-dismiss {

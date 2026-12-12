@@ -1,4 +1,10 @@
-import { computeAddComment, computeAppendReply, computeEditEntry } from "../src/editor/edits";
+import {
+	computeAddComment,
+	computeAppendReply,
+	computeDeleteComment,
+	computeDeleteEntry,
+	computeEditEntry,
+} from "../src/editor/edits";
 import { resolveCodeAnchor } from "../src/format/code-anchor";
 import { generateId } from "../src/format/ids";
 import { anchorRange, existingIds, parseComments } from "../src/format/parse";
@@ -32,8 +38,36 @@ export function editCommentEntry(source: string, id: string, index: number, valu
 	return result.isErr() ? { error: result.error } : { changes: result.value };
 }
 
+export function deleteCommentEntry(source: string, id: string, index: number, expectedText: string) {
+	const comment = parseComments(source).find((item) => item.id === id);
+	if (
+		!comment?.body ||
+		!Number.isSafeInteger(index) ||
+		index < 0 ||
+		!comment.thread[index] ||
+		comment.thread[index].text !== expectedText
+	) {
+		return { error: "这条留言已变动，请重新打开。 / This entry has changed." };
+	}
+	// Index zero is a message too. Keep the anchor as long as any messages remain.
+	const last = comment.thread.length === 1;
+	const result = last ? computeDeleteComment(source, id) : computeDeleteEntry(source, id, index);
+	if (result.isErr()) return { error: result.error };
+	// The upstream marker cleanup removes *all* copies of an ID. Refuse
+	// ambiguous copies rather than touching another passage or a code sample.
+	if (last && result.value.length !== 1 + Number(!!comment.open) + Number(!!comment.close)) {
+		return { error: "发现重复的备注标记，未删除。 / Duplicate comment markers found." };
+	}
+	return { changes: result.value };
+}
+
 function authorName(author: string) {
-	return author.trim().replace(/[\r\n:()]/g, " ").trim() || "me";
+	return (
+		author
+			.trim()
+			.replace(/[\r\n:()]/g, " ")
+			.trim() || "me"
+	);
 }
 
 export function replyToComment(source: string, id: string, value: string, author: string) {
