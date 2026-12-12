@@ -257,9 +257,17 @@ function attach(view: EditorView, schedule: () => void) {
 	let visible: VisibleComment[] = [];
 	let selected: Comment | undefined;
 	let opener: HTMLElement | undefined;
+	function updateMarginPreview() {
+		for (const card of layer.querySelectorAll<HTMLElement>(".dc-margin-card")) {
+			const expanded = card.dataset.commentId === selected?.id;
+			card.toggleAttribute("data-expanded", expanded);
+		}
+	}
 	function closePopover(restoreFocus = false) {
+		if (!selected) return;
 		selected = undefined;
 		panel.hidden = true;
+		updateMarginPreview();
 		if (restoreFocus && opener?.isConnected) opener.focus({ preventScroll: true });
 		opener = undefined;
 	}
@@ -276,6 +284,7 @@ function attach(view: EditorView, schedule: () => void) {
 			return;
 		}
 		panel.focus({ preventScroll: true });
+		updateMarginPreview();
 	}
 	dismiss.addEventListener("click", () => closePopover(true), { signal });
 	document.addEventListener("pointerdown", (event) => {
@@ -377,6 +386,7 @@ function attach(view: EditorView, schedule: () => void) {
 			if (selected) {
 				const match = visible.find(({ comment }) => comment === selected);
 				if (!match || !positionPopover(view, panel, match.rects)) closePopover();
+				else updateMarginPreview();
 			}
 		},
 		close() {

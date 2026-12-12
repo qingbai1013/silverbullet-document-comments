@@ -79,9 +79,11 @@ test("desktop highlights existing text, opens its margin card and saves a new co
 	await expect(marginCard).toBeVisible();
 	await marginCard.click();
 	await expect(popover(page)).toContainText("来自 Obsidian");
+	await expect(marginCard).toBeHidden();
 	await expect(page.locator(".dc-comment-list")).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await expect(popover(page)).toBeHidden();
+	await expect(marginCard).toBeVisible();
 	await expect(marginCard).toBeFocused();
 	await page.locator('[title^="本页备注"]').click();
 	const card = page.locator(".dc-comment-card").filter({ hasText: "来自 Obsidian" });

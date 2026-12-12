@@ -237,7 +237,7 @@ if not ok then js.log("Document Comments visuals:", reason) end
   overflow-wrap: anywhere;
   font-size: 0.95em;
   color: var(--editor-text-color);
-  background: var(--ui-surface-section-background-color, var(--root-background-color));
+  background: color-mix(in srgb, var(--root-background-color), var(--root-color) 6%);
   border: 1px solid var(--ui-surface-border-color);
   border-radius: 8px;
   box-shadow: 0 5px 18px rgb(0 0 0 / 18%);
@@ -286,6 +286,10 @@ if not ok then js.log("Document Comments visuals:", reason) end
   background: var(--ui-surface-section-background-color);
   border: 1px solid var(--ui-surface-border-color);
   border-radius: 7px;
+}
+
+.dc-margin-card[data-expanded] {
+  visibility: hidden;
 }
 
 .dc-margin-card:hover,
