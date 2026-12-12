@@ -12,6 +12,12 @@ const margin = (page: Page, id = "abc123") => page.locator(`.dc-margin-card[data
 
 async function openNote(page: Page, name: string) {
 	await page.goto("/" + name);
+	// A fresh browser can render the card before its first space sync has
+	// finished. That sync can reload the editor over the first local edit.
+	await page.waitForFunction(() => {
+		const client = (window as any).client;
+		return client?.bootConfig.disableServiceWorker || client?.fullSyncCompleted;
+	});
 	await expect(page.locator(".cm-content")).toContainText("add a new comment");
 	await expect(page.locator('[title^="本页备注"]')).toBeVisible();
 }
