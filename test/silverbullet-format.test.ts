@@ -102,11 +102,11 @@ describe("SilverBullet Document Comments", () => {
 			other,
 		].join("\n");
 
-		function remove(note: string, index: number, text: string) {
+		const remove = (note: string, index: number, text: string) => {
 			const result = deleteCommentEntry(note, "abc", index, text);
 			if (!result.changes) throw new Error(result.error);
 			return applyChanges(note, result.changes);
-		}
+		};
 
 		it("distinguishes identical entries and shifts reactions with the remaining replies", () => {
 			const original = parseComments(source)[0]!;

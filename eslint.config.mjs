@@ -24,6 +24,14 @@ export default [
 	},
 	{
 		files: ["package.json"],
-		rules: obsidianRulesOff,
+		rules: {
+			...obsidianRulesOff,
+			// SilverBullet 3.0.1's checksum-pinned plug-compile.js imports js-yaml
+			// by name. Keep the exception scoped to the build dependency manifest.
+			"depend/ban-dependencies": [
+				"error",
+				{ presets: ["native", "microutilities", "preferred"], allowed: ["js-yaml"] },
+			],
+		},
 	},
 ];
