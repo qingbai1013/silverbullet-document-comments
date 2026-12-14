@@ -2,7 +2,7 @@
 
 This fork adapts [Kyle McDonald's Document Comments](https://github.com/kylemcd/obsidian-document-comments) for SilverBullet 3.0.1. Both editors use the same inline Markdown anchors and comment blocks, so a synced note carries its comments, author and timestamps with it.
 
-- Select a passage and use **添加备注 / Add comment** in the desktop selection toolbar or mobile keyboard bar.
+- Select a passage and use **添加备注 / Add comment** in the desktop selection toolbar or mobile keyboard bar. On desktop you can also press **Ctrl+Alt+C**.
 - Open **本页备注 / Page comments** from the top bar. The right panel shows the existing threads and can jump to the text. Narrow screens show SilverBullet's drawer.
 - Wide editors show full threads in the margin, including every reply. Edit or reply directly in the card. If the cards exceed the available height, scroll the margin or click a highlight to focus its thread. On narrow screens tap the highlight to open the card above or below the passage.
 - Replies save automatically when you leave the field. Blank replies are ignored. Press Enter to save immediately, Shift+Enter for a new line or Escape to cancel.

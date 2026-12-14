@@ -11,7 +11,8 @@ files:
 # Document Comments for SilverBullet
 
 Select text, then choose **添加备注 / Add comment** in the selection toolbar or
-mobile keyboard bar. Open **本页备注 / Page comments** from the top bar to read
+mobile keyboard bar. On desktop you can also press **Ctrl+Alt+C**.
+Open **本页备注 / Page comments** from the top bar to read
 threads and jump to their passages. On wide screens the margin shows each full
 thread beside its passage. Click a highlight to focus the matching card. On
 narrow screens tap the highlight to open it. Use the pencil to edit an entry
@@ -71,8 +72,12 @@ local function saveDraft(form, draft, value)
   editor.save()
 end
 
+-- Reuse the native shortcut for the margin comment editor.
+command.define { name = "Comment: Add", key = "" }
+
 command.define {
   name = "Document Comments: Add",
+  key = "Ctrl-Alt-c",
   requireMode = "rw",
   opensInput = true,
   run = function()
@@ -96,6 +101,15 @@ command.define {
     if failure then editor.flashNotification(failure, "error") end
   end,
 }
+
+-- Keep the other selection tools in their configured order.
+local selectionButtons = {}
+for _, button in ipairs(config.get("markupBar.selection", {})) do
+  if button.command ~= "Comment: Add" then
+    table.insert(selectionButtons, button)
+  end
+end
+config.set("markupBar.selection", selectionButtons)
 
 for _, surface in ipairs({ "selection", "mobile" }) do
   markupBar.define {

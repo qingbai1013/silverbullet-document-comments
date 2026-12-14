@@ -104,10 +104,20 @@ test("desktop displays the full card immediately and saves a new comment", async
 		)
 		.toBe("旧批注原文");
 	await selectText(page);
-	await page
-		.getByRole("toolbar", { name: "Formatting" })
-		.getByRole("button", { name: "添加备注 / Add comment", exact: true })
-		.click();
+	const toolbar = page.getByRole("toolbar", { name: "Formatting" });
+	await expect(toolbar.getByRole("button", { name: "Add comment", exact: true })).toHaveCount(0);
+	await expect(toolbar.getByRole("button", { name: "Bold", exact: true })).toBeVisible();
+	const path = join(fixtureRoot, "test-space", "Desktop.md");
+	const before = await readFile(path, "utf8");
+	await page.keyboard.press("Control+Alt+c");
+	const form = popover(page).locator(".dc-edit-form");
+	const input = form.getByRole("textbox", { name: /Comment text/ });
+	await expect(input).toBeFocused();
+	await input.press("Escape");
+	await expect(form).toHaveCount(0);
+	expect(await readFile(path, "utf8")).toBe(before);
+	await selectText(page);
+	await toolbar.getByRole("button", { name: "添加备注 / Add comment", exact: true }).click();
 	await verifySave(page, "Desktop");
 });
 

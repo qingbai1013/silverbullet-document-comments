@@ -416,6 +416,10 @@ function attach(view: EditorView, schedule: () => void, save: Save) {
 			return false;
 		}
 		focus();
+	// The editor can reclaim focus while it finishes handling a keyboard command.
+	requestAnimationFrame(() => {
+		if (form.isConnected && !panel.hidden && view.hasFocus) focus();
+	});
 		return true;
 	}
 	dismiss.addEventListener("click", () => {
